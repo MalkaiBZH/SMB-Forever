@@ -11,9 +11,15 @@
 --        id : heure de création en base 36 (unique pour son auteur) ; genre : R ressource, A artisanat ;
 --        preneur : clé du membre qui s'en occupe (vide sinon) ; état : O ouverte, P prise, H honorée,
 --        X retirée. À égalité de date, l'état le plus avancé gagne (O < P < H < X).
+--        H et X sont définitifs : une demande honorée ou retirée ne redevient jamais ouverte ni prise, même
+--        si le message qui l'ouvre porte une date plus récente. Sans cette règle, un membre absent au moment
+--        du retrait gardait la demande ouverte dans ses données, la prenait (« Je m'en occupe ») avec une date
+--        du jour, et la ressuscitait pour toute la guilde (corrigé en 7.10.3).
 --   "Q"   « renvoyez-moi les demandes » (à la connexion) : le seul relais (ns.EstLeRelais) renvoie toutes les
---         demandes en cours, en fond ; chacun renvoie aussi les siennes.
--- Les demandes honorées ou retirées sont oubliées après 3 jours, les autres après 30 jours sans changement.
+--         demandes en cours, en fond, puis les honorées et les retirées pour que celui qui revient apprenne
+--         ce qu'il a manqué ; chacun renvoie aussi les siennes.
+-- Tout est oublié après 30 jours sans changement, les demandes honorées et retirées comprises : leur trace est
+-- ce qui empêche une vieille copie de les rouvrir, elle doit donc vivre au moins aussi longtemps qu'elles.
 -- Bulles (catégorie « demandes ») : nouvelle demande que je peux honorer (j'ai l'objet dans mes sacs ou ma
 -- banque, ou je sais le fabriquer) ; ma demande prise, libérée ou honorée ; une demande que j'avais prise
 -- retirée ou reçue. Ligne « Miko demande cet objet » dans les infobulles d'objets du jeu.
@@ -35,10 +41,14 @@ local PREFIXE = "GuildUpDem"
 local MAX_MIENNES = 20               -- demandes en cours (ouvertes ou prises) par membre
 local CALME = 25                     -- pas de bulle juste après la connexion
 local OUBLI = 30 * 86400             -- demande en cours sans changement
-local OUBLI_FINIE = 3 * 86400        -- demande honorée ou retirée
+-- Une demande honorée ou retirée garde sa trace aussi longtemps qu'une demande en cours : c'est elle qui
+-- repousse la vieille copie d'un membre absent. Plus courte, elle disparaissait avant la copie qu'elle
+-- devait éteindre, et la demande revenait (7.10.3).
+local OUBLI_FINIE = OUBLI            -- demande honorée ou retirée
 local RECENTE = 600                  -- une demande relayée plus vieille que ça ne fait pas de bulle
 local MAX_RELAIS = 150
 local RANG = { O = 1, P = 2, H = 3, X = 4 }
+local TERMINAL = { H = true, X = true } -- une demande honorée ou retirée ne repart pas en arrière
 local GENRES = { R = "Ressource", A = "Artisanat" }
 
 local debut = GetTime()
@@ -188,13 +198,22 @@ end
 
 -- enregistre d (plus récent que ce que je connais) ; renvoie l'ancienne version (ou false si d est
 -- plus vieux que la mienne, true si elle est nouvelle)
+-- La plus récente gagne, sauf qu'une demande honorée ou retirée est arrivée au bout : plus rien ne la rouvre,
+-- quelle que soit la date du message. C'est ce qui fait converger tout le monde sans dépendre de l'ordre
+-- d'arrivée, et ce qui empêche un membre absent au moment du retrait de la ressusciter en la prenant.
 local function Enregistrer(d)
 	local g = Guilde()
 	if not g then return false end
 	local k = Cle(d.auteur, d.id)
 	local a = g[k]
 	if a then
-		if a.maj > d.maj or (a.maj == d.maj and RANG[a.etat] >= RANG[d.etat]) then return false end
+		if TERMINAL[a.etat] then
+			-- seul l'autre état terminal peut encore corriger (honorée puis retirée, jamais l'inverse)
+			if not TERMINAL[d.etat] or RANG[d.etat] <= RANG[a.etat] then return false end
+		elseif not TERMINAL[d.etat]
+			and (a.maj > d.maj or (a.maj == d.maj and RANG[a.etat] >= RANG[d.etat])) then
+			return false
+		end
 	end
 	g[k] = d
 	return a or true
@@ -292,16 +311,24 @@ local function Signaler(d, a)
 	end
 end
 
--- Relais : à la connexion d'un membre, un seul membre lui renvoie les demandes en cours (en fond)
+-- Relais : à la connexion d'un membre, un seul membre lui renvoie les demandes (en fond). Les demandes en
+-- cours d'abord, puis les honorées et les retirées : sans elles, celui qui revient ne saurait jamais qu'une
+-- demande a été retirée pendant son absence, et il la verrait encore ouverte.
 local function Relayer(pour)
 	C_Timer.After(3 + math.random() * 7, function()
 		if ns.EstLeRelais and not ns.EstLeRelais(pour) then return end
-		local liste = {}
+		local cours, finies = {}, {}
 		for _, d in pairs(Guilde() or {}) do
-			if EnCours(d) and DansLaGuilde(d.auteur) then liste[#liste + 1] = d end
+			if DansLaGuilde(d.auteur) then
+				local ou = EnCours(d) and cours or finies
+				ou[#ou + 1] = d
+			end
 		end
-		table.sort(liste, function(a, b) return a.maj > b.maj end)
-		for i = 1, math.min(#liste, MAX_RELAIS) do Envoyer(Coder(liste[i]), true) end
+		local function Recente(a, b) return a.maj > b.maj end
+		table.sort(cours, Recente)
+		table.sort(finies, Recente)
+		for _, d in ipairs(finies) do cours[#cours + 1] = d end
+		for i = 1, math.min(#cours, MAX_RELAIS) do Envoyer(Coder(cours[i]), true) end
 	end)
 end
 

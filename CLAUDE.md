@@ -134,7 +134,10 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   - Ne jamais appeler `SendAddonMessage` ni écouter `CHAT_MSG_ADDON` ailleurs.
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,
-  `GuildUp_Demandes.lua` : une demande entière par message, la date la plus récente gagne), `GuildUpId` (identité),
+  `GuildUp_Demandes.lua` : une demande entière par message, la date la plus récente gagne, sauf qu'une
+  demande honorée (`H`) ou retirée (`X`) est définitive — plus rien ne la rouvre, quelle que soit la date,
+  et la trace est gardée aussi longtemps qu'une demande en cours, sinon un membre absent au moment du
+  retrait la ressuscitait en la prenant), `GuildUpId` (identité),
   `GuildUpAnn` (annonces), `GuildUpAid` (aide), `GuildUpVer` (version), `GuildUpGU` (emote du cri de guilde),
   `GuildUpTir` (tirage au sort, `/smb roll`), `GuildUpSdg` (sondage, `/smb sondage`, `GuildUp_Sondage.lua`),
   `GuildUpBzk` (Bizkit, jeu de dés, `/smb bizkit`, `GuildUp_Bizkit.lua` : places autour d'une table, deux `/roll` 1-6 lus par
