@@ -7,6 +7,12 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
 
 - **Tout est en français** : identifiants (`Normaliser`, `Envoyer`, `MajFenetre`…), commentaires,
   textes affichés. Garder ce style, avec les accents dans les commentaires et les textes.
+- **Textes montrés au joueur** (libellés, infobulles, bulles, notes de version) : de vraies phrases, simples, au
+  « tu ». Le libellé d'une case ou d'un bouton commence par un verbe à l'infinitif (« Afficher… », « Jouer un
+  son… ») ; à défaut, une phrase sujet-verbe. Chaque réglage a une infobulle qui explique ce qu'il fait comme à
+  quelqu'un qui découvre l'addon, puis ce qui se passe si on le coupe (« La barre d'incantation des membres de la
+  guilde s'affiche au-dessus de leur nom. Si tu décoches cette case, tu dois recharger l'interface… »). Pas de
+  style télégraphique (« Décochée : /reload… »), pas de sous-titre décoratif, pas de tournure pompeuse.
 - Indentation par **tabulations**.
 - Chaque fichier commence par un commentaire d'en-tête qui décrit le module et son protocole réseau :
   le mettre à jour quand le comportement change.
@@ -32,7 +38,9 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   - Fournit `ns.DB()`, `ns.Normaliser`, `ns.Erreur`, `ns.TestSolo`, et `ns.Coeur` (fonctions partagées avec les fichiers suivants).
 - `GuildUp_Plaques.lua` : bannières derrière le nom et la barre de vie (barres de nom et cadre de cible), modèles de bannière (passés en paramètre), mise en page des barres de nom, réglages du jeu imposés (CVars), événements des barres de nom. Exporte `ns.Plaques`.
 - `GuildUp_Bouton.lua` : médaillon flottant (`ns.MajBouton`), menu rapide, `ns.ChoisirRole`, bulles
-  `ns.Notifier(catégorie, titre, texte, son, action)`.
+  `ns.Notifier(catégorie, titre, texte, son, action)`. La bulle s'affiche à côté du médaillon, ou là où le joueur
+  l'a posée (`ns.DeplacerBulle` : une bulle modèle à glisser ; `GuildUpDB.bullesPos` = position de son point
+  d'ancrage `bullesAncre`, celui qui ne bouge pas quand le texte change de longueur).
 - `GuildUp_Style.lua` : **kit d'interface** `ns.UI` (couleurs `UI.C`, `Bouton`, `BoutonAlerte`, `Carte`, `Rangee`,
   `Onglets`, `Puces`, `Liste`, `Champ`, `Case`, `Choix`, `Places`, `Portrait`…). Toute nouvelle interface passe par lui (style sombre et
   doré des maquettes) : pas de modèle du jeu (`UIPanelButtonTemplate`, parchemins…) dans les pages. Depuis la 7.2.0, des
@@ -65,8 +73,9 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   Exemple d'addon d'habillage dans `exemples/GuildUpSMB_Glace/` (chargé par l'essai `outils/essais/options.lua`).
 - `GuildUp_Options.lua` : page Options en **onglets** (Général, Barres de nom, Repères, Carte, Bulles, Infobulles,
   Apparence, Debug), `/smb diag`, réinitialisation, commandes `/smb`. Un réglage = une ligne décrite par une table
-  (`genre`, `texte`, `cle` ou `lire` / `ecrire`, `apres`, `si`) dans la carte de son onglet : **tout nouvel
-  interrupteur d'un module y trouve sa case**, avec sa valeur par défaut dans `DEFAUT` (`GuildUp.lua`) ou, s'il n'en a
+  (`genre`, `texte`, `aide`, `cle` ou `lire` / `ecrire`, `apres`, `si`) dans la carte de son onglet : **tout nouvel
+  interrupteur d'un module y trouve sa case, avec son infobulle `aide`** (l'essai `outils/essais/options.lua`
+  échoue si un réglage n'en a pas, ou si elle n'est pas écrite en phrases), avec sa valeur par défaut dans `DEFAUT` (`GuildUp.lua`) ou, s'il n'en a
   pas, son nom dans `REGLAGES_HORS_DEFAUT` pour que « Réinitialiser » le remette. Piège de Lua : `(not v) and false or
   nil` vaut toujours `nil` ; pour un réglage « coupé = false, sinon absent », écrire un `if`.
 - Les fichiers découpés accèdent à `GuildUpDB` par un mandataire `db` (même nom qu'avant) et reprennent les fonctions partagées en tête de fichier (`local Message = ns.Coeur.Message`).
@@ -95,7 +104,7 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   confettis, feux d'artifice, bords dorés ; 4 s après le boum) à chaque montée de niveau d'un membre ; version calme
   chez le joueur en combat (musique, portrait, nom et niveau en petit en haut, sans effets plein écran)
   (`ns.ExplosionNiveau`, appelé par `GuildUp_Annonces.lua` ; pas de préfixe propre). Ce fut une surprise pour la guilde
-  (case des notifications « Surprise ») ; elle ne l'est plus : `/smb cena` figure dans la page Aide (4.3.0) et peut
+  (case des bulles « Fête des niveaux », appelée « Surprise » jusqu'en 7.11.0) ; elle ne l'est plus : `/smb cena` figure dans la page Aide (4.3.0) et peut
   être cité dans le `README.md` et les notes de version. Musique : `media/levelup.mp3` (sample de 5 s) ; un joueur peut la
   remplacer par `Interface\AddOns\GuildUpSMB_Sons\levelup.mp3`, hors du dossier de l'addon.
 - `GuildUp_Objectifs.lua` : « ! » sur les barres de nom des ennemis de quête (jaune moi, bleu groupe, vert les deux).

@@ -10,7 +10,8 @@
 --                  (GuildUp_Reperes.lua ; hauteurs et distance minimale : à défaut celles de GuildUp_Config.lua)
 --   Carte          membres sur la carte du monde (affichés ou non, portrait ou point, taille), souvenirs de
 --                  la guilde (affichés ou non, par genre, par ancienneté)
---   Bulles         une case par type de bulle, ne pas déranger, durée, taille, place et son des bulles
+--   Bulles         une case par type de bulle, ne pas déranger, durée, taille et son des bulles, bulle à
+--                  déplacer à la souris et son point d'ancrage (GuildUp_Bouton.lua)
 --   Infobulles     lignes ajoutées aux infobulles du jeu, Alt + clic, infobulles d'aide de l'addon
 --   Apparence      habillage (GuildUp_Habillage.lua), couleur d'accent, opacité du fond, aperçu
 --   Debug          seulement avec /smb debug
@@ -38,7 +39,7 @@ local REGLAGES_HORS_DEFAUT = {
 	"notifs", "bouton", "barre", "interface", "annoncesGuilde", "emoteGU", "voletNotifs", "coursesCompact",
 	"afficherDebug", "tousNiveaux", "itemsClasse", "itemsNiveau", "itemsGuilde", "itemsNivMin", "itemsNivMax", "styleJeu", "rappelGroupe", "portee", "rolesPerso",
 	"taillePointCarte", "hautReperes", "basReperes", "distanceMinReperes", -- (sans valeur ici : celles de GuildUp_Config.lua)
-	"accent", "opaciteFenetre", "infobulles", "souvenirsGenres", "calmeSuitDnd", -- (7.11.0 : couleur d'accent et opacité du fond, à défaut celles de l'habillage ; lignes d'infobulles ; genres de souvenirs)
+	"accent", "opaciteFenetre", "infobulles", "souvenirsGenres", "calmeSuitDnd", "bullesPos", "bullesPlace", -- (7.11.0 : couleur d'accent et opacité du fond, à défaut celles de l'habillage ; lignes d'infobulles ; genres de souvenirs ; 7.11.1 : place de la bulle)
 	-- (coursesCompact : mini-liste de « Mes carnets », retirée en 3.7.0 ; gardé ici pour effacer l'ancien réglage)
 }
 
@@ -389,6 +390,7 @@ end
 --     aide (infobulle), cle (réglage simple de GuildUpDB) ou lire() / ecrire(valeur), apres(), si() }
 -- Ligne[genre] pose les éléments de la ligne et renvoie sa hauteur. Un onglet est monté à sa première
 -- ouverture ; p.Maj recale les éléments de l'onglet affiché sur les réglages.
+-- Chaque réglage a son infobulle (aide), en phrases complètes : voir la règle au-dessus de ONGLETS.
 
 local UI = ns.UI
 local C = UI.C
@@ -399,10 +401,11 @@ local HAUT_ONGLETS = 34
 local NOTIFS = {
 	{ "demandes", "Demandes" }, { "aide", "Aide" }, { "niveaux", "Niveaux" }, { "metiers", "Métiers" },
 	{ "evenements", "Événements" }, { "quetes", "Quêtes" }, { "tirages", "Jeux" }, { "sondages", "Sondages" },
-	{ "version", "Version" }, { "wowdex", "WoWdex" }, { "cena", "Surprise" }, -- (explosion des montées de niveau, GuildUp_Cena.lua : surprise)
+	{ "version", "Version" }, { "wowdex", "WoWdex" }, { "cena", "Fête des niveaux" }, -- (explosion des montées de niveau, GuildUp_Cena.lua)
 	{ "motus", "WoWTUS" }, -- (le mot du jour proposé au décollage, GuildUp_Wowtus.lua ; clé restée « motus »)
 	{ "gu", (ns.Config and ns.Config.cri) and (tostring(ns.Config.cri):upper() .. "!") or "Cri" },
 	{ "absence", "Résumé d'absence" }, -- (« Pendant ton absence », GuildUp_Journal.lua)
+	{ "reperes", "Fil d'Ariane" }, -- (« Suivre sa trace », GuildUp_Reperes.lua)
 }
 local MES_ROLES = { "auto", "tank", "heal", "dps" }                  -- puces « Mon rôle »
 local ROLES_DEBUG = { "auto", "tank", "heal", "dps", "horscombat" }  -- puces « Rôle affiché » (db.role)
@@ -480,6 +483,16 @@ local function Libelle(carte, x, y, texte)
 	return t
 end
 
+-- Zone invisible posée sur le libellé d'une ligne : elle porte son infobulle (un texte ne capte pas la souris)
+local function ZoneAide(carte, x, y, largeur, hauteur, d)
+	if not d.aide then return end
+	local z = CreateFrame("Frame", nil, carte)
+	z:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
+	z:SetSize(largeur, hauteur)
+	z:EnableMouse(true)
+	UI.Infobulle(z, d.texte, d.aide)
+end
+
 Ligne.case = function(carte, x, y, largeur, d, o)
 	local c = UI.Case(carte, d.texte, function(oui) d.ecrire(oui); o.Appliquer() end)
 	c:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
@@ -502,6 +515,7 @@ end
 Ligne.curseur = function(carte, x, y, largeur, d, o)
 	local lTexte = d.libelle or 190
 	Libelle(carte, x, y - 4, d.texte)
+	ZoneAide(carte, x, y, lTexte - 8, 24, d)
 	local c = UI.Curseur(carte, math.max(60, largeur - lTexte - 64), d.min, d.max, d.pas, function(v) d.ecrire(v); o.Appliquer() end)
 	c:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y - 4)
 	if d.format then c.Format = d.format end
@@ -514,6 +528,7 @@ end
 Ligne.choix = function(carte, x, y, largeur, d, o)
 	local lTexte = d.libelle or 150
 	Libelle(carte, x, y - 7, d.texte)
+	ZoneAide(carte, x, y, lTexte - 8, 28, d)
 	local dynamique = type(d.options) == "function"
 	local c = UI.Choix(carte, math.min(280, largeur - lTexte), dynamique and d.options() or d.options,
 		function(v) d.ecrire(v); o.Appliquer() end)
@@ -529,10 +544,14 @@ end
 Ligne.puces = function(carte, x, y, largeur, d, o)
 	local lTexte = d.libelle or 100
 	Libelle(carte, x, y - 6, d.texte)
+	ZoneAide(carte, x, y, lTexte - 8, 28, d)
 	local valeurs, noms = {}, {}
 	for i, opt in ipairs(d.options) do valeurs[i], noms[i] = opt[1], opt[2] end
 	local p = UI.Puces(carte, noms, function(i) d.ecrire(valeurs[i]); o.Appliquer() end)
 	p:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y)
+	if d.aide then
+		for _, b in ipairs(p.boutons) do UI.Infobulle(b, d.texte, d.aide) end
+	end
 	o.Suivre(p, d, function()
 		local v, choisi = d.lire(), 1
 		for i, valeur in ipairs(valeurs) do if valeur == v then choisi = i end end
@@ -541,10 +560,12 @@ Ligne.puces = function(carte, x, y, largeur, d, o)
 	return 34
 end
 
--- pastille de couleur (clic : le sélecteur du jeu) ; d.lire() → r, v, b ; d.ecrire(r, v, b) ; d.defaut() facultatif
+-- pastille de couleur (clic : le sélecteur du jeu) ; d.lire() → r, v, b ; d.ecrire(r, v, b) ;
+-- d.defaut() facultatif : un bouton à côté (d.texteDefaut, d.aideDefaut) qui rend la couleur d'origine
 Ligne.couleur = function(carte, x, y, largeur, d, o)
 	local lTexte = d.libelle or 190
 	Libelle(carte, x, y - 5, d.texte)
+	ZoneAide(carte, x, y, lTexte - 8, 24, d)
 	local b = CreateFrame("Button", nil, carte, "BackdropTemplate")
 	UI.Habiller(b, { 1, 1, 1, 1 }, C.bordFort)
 	b:SetSize(44, 22)
@@ -559,9 +580,10 @@ Ligne.couleur = function(carte, x, y, largeur, d, o)
 	end)
 	if d.aide then UI.Infobulle(b, d.texte, d.aide) end
 	if d.defaut then
-		local retour = UI.Bouton(carte, d.texteDefaut or "Par défaut", "fantome", 130, 22)
+		local retour = UI.Bouton(carte, d.texteDefaut, "fantome", d.largeurDefaut or 200, 22)
 		retour:SetPoint("LEFT", b, "RIGHT", 8, 0)
 		retour:SetScript("OnClick", function() d.defaut(); o.Appliquer() end)
+		if d.aideDefaut then UI.Infobulle(retour, d.texteDefaut, d.aideDefaut) end
 	end
 	o.Suivre(b, d, function()
 		local r, g, bl = d.lire()
@@ -570,15 +592,19 @@ Ligne.couleur = function(carte, x, y, largeur, d, o)
 	return 30
 end
 
+-- d.texteVif() facultatif : le texte du bouton, relu à chaque Maj (« Déplacer… » / « Terminer… »)
 Ligne.bouton = function(carte, x, y, largeur, d, o)
 	local b = UI.Bouton(carte, d.texte, d.style or "fantome", d.largeur or 190, 26)
 	b:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 2)
 	b:SetScript("OnClick", function() d.clic(); o.Appliquer() end)
 	if d.aide then UI.Infobulle(b, d.texte, d.aide) end
+	if d.texteVif or d.si then
+		o.Suivre(b, d, function() if d.texteVif then b:Ecrire(d.texteVif()) end end)
+	end
 	return 34
 end
 
--- texte gris sur plusieurs lignes ; d.maj() : texte recalculé à chaque Maj
+-- phrase d'explication sur plusieurs lignes ; d.maj() : texte recalculé à chaque Maj
 Ligne.note = function(carte, x, y, largeur, d, o)
 	local t = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
 	t:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 2)
@@ -596,7 +622,6 @@ Ligne.libre = function(carte, x, y, largeur, d, o) return d.creer(carte, x, y, l
 -- Une carte : son titre, puis ses lignes empilées ; renvoie la carte et sa hauteur
 local function MonterCarte(parent, largeur, def, o)
 	local carte = UI.Carte(parent, def.titre)
-	if def.compte then carte.compte:SetText(def.compte) end
 	local y = -38
 	for _, d in ipairs(def.lignes) do
 		o.Preparer(d)
@@ -662,13 +687,15 @@ end
 -- Blocs faits à la main
 --------------------------------------------------------------------------------
 
--- Moi : pseudo commun à mes personnages (visible seulement au survol), persos, position, rôle
+-- Moi : pseudo commun à mes personnages, persos, position, rôle
 local function BlocMoi(carte, x, y, largeur, o)
+	local AIDE_PSEUDO = "Le pseudo est un nom commun à tous tes personnages, par exemple « Miko ». L'addon t'affiche alors sous la forme « Miko (Prénom) » chez tous les membres de la guilde. Ton nom en jeu reste utilisé pour le courrier et les messages privés."
 	Libelle(carte, x, y - 8, "Pseudo")
+	ZoneAide(carte, x, y, 56, 28, { texte = "Pseudo", aide = AIDE_PSEUDO })
 	local persos = UI.Bouton(carte, "Persos", "fantome", 70, 28)
 	persos:SetPoint("TOPLEFT", carte, "TOPLEFT", x + largeur - 70, y)
 	persos:SetScript("OnClick", function(self) if ns.MenuPersos then ns.MenuPersos(self) end end)
-	UI.Infobulle(persos, "Mes personnages", "Choisir ton personnage principal parmi tes personnages.")
+	UI.Infobulle(persos, "Mes personnages", "Ce bouton ouvre la liste de tes personnages. Tu y choisis ton personnage principal.")
 	local pseudo = UI.Champ(carte, largeur - 64 - 70 - 8, "Nom commun à tes persos")
 	pseudo:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 64, y)
 	pseudo.saisie:SetMaxLetters(ns.LETTRES_PSEUDO or 16)
@@ -680,23 +707,16 @@ local function BlocMoi(carte, x, y, largeur, o)
 		local nouveau = ns.PoserPseudo(texte)
 		pseudo:Ecrire(nouveau or "")
 	end
-	pseudo.saisie:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Pseudo")
-		GameTooltip:AddLine("Un nom commun à tous tes personnages (par exemple « Miko »).", 1, 1, 1, true)
-		GameTooltip:AddLine("La guilde le voit seulement au survol de ton nom : partout ailleurs, ton vrai nom reste affiché (pour le courrier et les messages, qui partent toujours au bon personnage).", 0.7, 0.7, 0.7, true)
-		GameTooltip:Show()
-	end)
-	pseudo.saisie:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	local note = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
-	note:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 36)
-	note:SetText("Visible seulement au survol de ton nom.")
-	Ligne.case(carte, x, y - 54, largeur, { texte = "Partager ma position avec la guilde",
+	UI.Infobulle(pseudo.saisie, "Pseudo", AIDE_PSEUDO)
+	Ligne.case(carte, x, y - 38, largeur, { texte = "Partager ma position avec la guilde",
+		aide = "Ta position est envoyée aux membres de la guilde. Ils te voient alors sur leur carte du monde et au bord de leur écran. Si tu décoches cette case, plus personne ne voit où tu es.",
 		lire = function() return db.partagePosition end,
 		ecrire = function(v)
 			if (db.partagePosition and true or false) ~= v and ns.BasculerPartagePosition then ns.BasculerPartagePosition() end
 		end }, o)
-	Libelle(carte, x, y - 92, "Mon rôle")
+	local AIDE_ROLE = "Ton rôle décide de la couleur de ta bannière chez les autres membres. Avec « Auto », l'addon le déduit de ton groupe ou de ta spécialisation."
+	Libelle(carte, x, y - 76, "Mon rôle")
+	ZoneAide(carte, x, y - 70, 70, 28, { texte = "Mon rôle", aide = AIDE_ROLE })
 	local roles = UI.Puces(carte, { "Auto", "Tank", "Heal", "DPS" }, function(i)
 		local cle = MES_ROLES[i]
 		if RoleManuel() ~= cle then
@@ -704,29 +724,35 @@ local function BlocMoi(carte, x, y, largeur, o)
 		end
 		o.Appliquer()
 	end)
-	roles:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 78, y - 86)
+	roles:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 78, y - 70)
+	for _, b in ipairs(roles.boutons) do UI.Infobulle(b, "Mon rôle", AIDE_ROLE) end
 	local annonce = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
-	annonce:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 122)
+	annonce:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 106)
 	o.Suivre(nil, nil, function()
 		if not pseudo.saisie:HasFocus() then pseudo:Ecrire(db.pseudo or "") end
 		local manuel = RoleManuel() or "auto"
 		for i, cle in ipairs(MES_ROLES) do if cle == manuel then roles:Choisir(i) end end
 		local r = MonRole()
-		annonce:SetText("Annoncé : " .. (r and r:upper() or "inconnu (bannière neutre)")
-			.. ((r and manuel == "auto") and " (groupe ou spécialisation)" or ""))
+		if not r then
+			annonce:SetText("La guilde ne connaît pas ton rôle et ta bannière reste neutre.")
+		elseif manuel == "auto" then
+			annonce:SetText("La guilde te voit comme " .. r:upper() .. ", d'après ton groupe ou ta spécialisation.")
+		else
+			annonce:SetText("La guilde te voit comme " .. r:upper() .. ".")
+		end
 	end)
-	return 140
+	return 124
 end
 
 -- Aperçu de l'habillage : quelques éléments du kit, recolorés avec lui
 local function BlocApercu(carte, x, y, largeur, o)
-	local principal = UI.Bouton(carte, "Action", "or", 90, 24)
+	local principal = UI.Bouton(carte, "Valider", "or", 90, 24)
 	principal:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
-	local second = UI.Bouton(carte, "Secondaire", "fantome", 100, 24)
+	local second = UI.Bouton(carte, "Annuler", "fantome", 100, 24)
 	second:SetPoint("LEFT", principal, "RIGHT", 8, 0)
 	local alerte = UI.Bouton(carte, "À l'aide !", "aide", 90, 24)
 	alerte:SetPoint("LEFT", second, "RIGHT", 8, 0)
-	local puces = UI.Puces(carte, { "Tout", "Choisi", "Autre" }, function() end)
+	local puces = UI.Puces(carte, { "Tous", "En ligne", "Avec l'addon" }, function() end)
 	puces:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 34)
 	puces:Choisir(2)
 	local case = UI.Case(carte, "Une case cochée")
@@ -741,31 +767,35 @@ local function BlocApercu(carte, x, y, largeur, o)
 	rangee:Fort(true)
 	local titre = UI.Texte(rangee, "GameFontNormal", C.ors)
 	titre:SetPoint("TOPLEFT", rangee, "TOPLEFT", 12, -6)
-	titre:SetText("Un élément choisi")
+	titre:SetText("Élément choisi")
 	local sous = UI.Texte(rangee, "GameFontHighlightSmall", C.gris)
 	sous:SetPoint("TOPLEFT", titre, "BOTTOMLEFT", 0, -3)
-	sous:SetText("avec son texte secondaire")
+	sous:SetText("Ce texte montre la couleur des précisions.")
 	return 146
 end
 
 -- Debug : essais de l'addon (seulement avec /smb debug)
 local function BlocDebug(carte, x, y, largeur, o)
-	local h = Ligne.case(carte, x, y, largeur, { texte = "Debug (tous les joueurs = guilde)",
+	local h = Ligne.case(carte, x, y, largeur, { texte = "Traiter tous les joueurs comme des membres de la guilde",
+		aide = "Ce mode d'essai applique les bannières à tous les joueurs, comme s'ils étaient dans ta guilde. Il sert à essayer l'addon sans membre à côté de toi.",
 		lire = function() return db.test end, ecrire = function(v) db.test = v end }, o)
-	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Me voir comme un autre membre (test seul)",
+	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Traiter mes messages comme ceux d'un autre membre",
+		aide = "L'addon reçoit tes propres messages comme s'ils venaient d'un autre membre. Tu peux ainsi essayer seul les demandes, les bulles et les jeux. Ce mode a besoin de la première case.",
 		lire = function() return db.testSolo end,
 		ecrire = function(v)
 			db.testSolo = v
-			if v and not db.test then Erreur("Coche aussi « Debug » pour activer le test seul") end
+			if v and not db.test then Erreur("Coche aussi la première case pour activer ce mode.") end
 		end }, o)
-	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Bannières de groupe sur tout le monde",
+	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Afficher les bannières de groupe sur tout le monde",
+		aide = "Tous les joueurs portent une bannière de groupe. Ce mode a besoin de la première case.",
 		lire = function() return db.testGroupe end,
 		ecrire = function(v)
 			db.testGroupe = v
-			if v and not db.test then Erreur("Coche aussi « Debug » pour voir les bannières de groupe") end
+			if v and not db.test then Erreur("Coche aussi la première case pour activer ce mode.") end
 		end }, o)
 	-- forcer la bannière d'un rôle sur tout le monde (remis en Auto à chaque connexion)
 	h = h + Ligne.puces(carte, x, y - h - 6, largeur, { texte = "Rôle affiché", libelle = 110,
+		aide = "Tu forces la bannière d'un rôle sur tout le monde. Ce réglage revient à « Auto » à chaque connexion et il a besoin de la première case.",
 		options = { { "auto", "Auto" }, { "tank", "Tank" }, { "heal", "Heal" }, { "dps", "DPS" }, { "horscombat", "Neutre" } },
 		lire = function()
 			for _, cle in ipairs(ROLES_DEBUG) do if db.role == cle then return cle end end
@@ -773,17 +803,16 @@ local function BlocDebug(carte, x, y, largeur, o)
 		end,
 		ecrire = function(cle)
 			db.role = cle
-			if cle ~= "auto" and not db.test then Erreur("Coche aussi « Debug » pour le voir sur tout le monde") end
+			if cle ~= "auto" and not db.test then Erreur("Coche aussi la première case pour activer ce mode.") end
 		end }, o)
-	local note = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
-	note:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - h - 10)
-	note:SetText("Le rôle affiché est remis en Auto à chaque connexion.")
-	return h + 28
+	return h + 10
 end
 
 --------------------------------------------------------------------------------
 -- Onglets
 --------------------------------------------------------------------------------
+-- Les textes : un libellé de case ou de bouton commence par un verbe à l'infinitif ; chaque réglage a une
+-- infobulle (aide) qui dit en phrases simples, au « tu », ce qu'il fait et ce qui se passe sans lui.
 
 local function MajReperes() if ns.MajReperes then ns.MajReperes() end end
 local function MajCarteMonde() if ns.RedessinerCarte then ns.RedessinerCarte() end end
@@ -797,52 +826,65 @@ ONGLETS[1] = { id = "general", nom = "Général", cartes = function()
 		{ titre = "Moi", lignes = { { genre = "libre", creer = BlocMoi } } },
 		{ titre = "Fenêtre et médaillon", lignes = {
 			{ genre = "case", texte = "Afficher le médaillon SMB Forever",
-				aide = "Le bouton rond déplaçable : clic pour ouvrir la fenêtre, clic droit pour le menu rapide. Les bulles s'affichent à côté de lui.",
+				aide = "Le médaillon est le bouton rond que tu peux glisser où tu veux sur l'écran. Un clic dessus ouvre la fenêtre de l'addon et un clic droit ouvre le menu rapide. Les bulles s'affichent à côté de lui tant que tu ne les as pas déplacées.",
 				lire = function() return ns.BoutonVisible and ns.BoutonVisible() end,
 				ecrire = function(v) if ns.BasculerBouton then ns.BasculerBouton(v) end end },
 			{ genre = "curseur", texte = "Taille du médaillon", cle = "boutonTaille", min = 0.6, max = 1.8, pas = 0.05,
+				aide = "Ce curseur agrandit ou réduit le médaillon.",
 				apres = function() if ns.MajBouton then ns.MajBouton() end end },
 			{ genre = "curseur", texte = "Taille de la fenêtre", min = 0.7, max = 1.6, pas = 0.05,
-				aide = "De 0,7 à 1,6 (aussi : /smb taille 1.2). Elle est réduite toute seule si la fenêtre ne tient pas dans l'écran.",
+				aide = "Ce curseur agrandit ou réduit la fenêtre de l'addon. L'addon la réduit de lui-même si elle ne tient pas dans ton écran.",
 				lire = function() return ns.EchelleInterface and ns.EchelleInterface() or 1.1 end,
 				ecrire = function(v) if ns.EchelleInterface then ns.EchelleInterface(v) end end },
-			{ genre = "case", texte = "Sons de l'interface (clics, ouverture des fenêtres)", cle = "sons" },
-			{ genre = "case", texte = "Ouvrir « Nouveautés » après une mise à jour", cle = "nouveautesAuto",
-				aide = "Décochée : la fenêtre ne s'ouvre plus toute seule. /smb nouveautes la montre quand tu veux." },
+			{ genre = "case", texte = "Jouer les sons de l'interface", cle = "sons",
+				aide = "L'addon joue un petit son quand tu cliques sur un bouton, quand tu coches une case et quand tu ouvres sa fenêtre. Si tu décoches cette case, son interface devient silencieuse. Le son des bulles se règle dans l'onglet Bulles." },
+			{ genre = "case", texte = "Ouvrir les nouveautés après une mise à jour", cle = "nouveautesAuto",
+				aide = "Après chaque mise à jour, l'addon ouvre une fenêtre qui liste ce qui a changé. Si tu décoches cette case, tu peux toujours la lire en tapant /smb nouveautes." },
 		} },
 	}
 end }
 
 ONGLETS[2] = { id = "plaques", nom = "Barres de nom", cartes = function()
+	local function Degrade() return db.style == "degrade" end
 	return {
-		{ titre = "Bannières de la guilde", compte = "sur les membres de la guilde", lignes = {
-			{ genre = "case", texte = "Activer les bannières", cle = "actif", apres = SurActivation,
-				aide = "L'interrupteur général de l'affichage en jeu : bannières, repères à l'écran et partage de position." },
-			{ genre = "case", texte = "Sur les barres de nom, au-dessus des têtes", cle = "plaques" },
-			{ genre = "case", texte = "Sur le cadre de ma cible", cle = "cible" },
-			{ genre = "case", texte = "Portraits des joueurs sur les bannières", cle = "medaillons" },
-			{ genre = "case", texte = "Lueur derrière la bannière de ma cible", cle = "lueur" },
-			{ genre = "case", texte = "Barre de vie colorée selon le rôle", cle = "couleurs" },
-			{ genre = "puces", texte = "Style", cle = "style", options = { { "banniere", "Bannière" }, { "degrade", "Dégradé" } } },
-			{ genre = "couleur", texte = "Couleur du dégradé", si = function() return db.style == "degrade" end,
+		{ titre = "Bannières de la guilde", lignes = {
+			{ genre = "case", texte = "Activer l'affichage en jeu", cle = "actif", apres = SurActivation,
+				aide = "Cette case allume tout ce que l'addon affiche en jeu : les bannières sur les barres de nom, les repères au bord de l'écran et le partage de ta position. Si tu la décoches, tout cela s'éteint d'un coup. La fenêtre de l'addon et les bulles continuent de fonctionner." },
+			{ genre = "case", texte = "Décorer la barre de nom des membres", cle = "plaques",
+				aide = "L'addon décore la barre de nom des membres de la guilde, au-dessus de leur tête. Si tu décoches cette case, leurs barres de nom redeviennent celles du jeu." },
+			{ genre = "case", texte = "Décorer le cadre de ma cible", cle = "cible",
+				aide = "Quand tu cibles un membre de la guilde, l'addon décore aussi son cadre de cible." },
+			{ genre = "case", texte = "Afficher le portrait des membres", cle = "medaillons",
+				aide = "Un portrait apparaît à gauche du nom de chaque membre de la guilde. Il correspond à sa race, à sa classe et à son sexe. Il disparaît pendant les combats." },
+			{ genre = "case", texte = "Entourer ma cible d'une lueur", cle = "lueur",
+				aide = "Une lueur jaune apparaît derrière la bannière du membre que tu cibles. Elle t'aide à le repérer d'un coup d'œil." },
+			{ genre = "case", texte = "Colorer la barre de vie selon le rôle", cle = "couleurs",
+				aide = "La barre de vie d'un membre de la guilde prend la couleur de son rôle : tank, soigneur ou dégâts. Si tu décoches cette case, elle garde la couleur du jeu." },
+			{ genre = "puces", texte = "Style", cle = "style", options = { { "banniere", "Bannière" }, { "degrade", "Dégradé" } },
+				aide = "Tu choisis l'aspect des bannières. « Bannière » utilise l'image gravée de l'addon. « Dégradé » utilise un simple dégradé de couleur." },
+			{ genre = "couleur", texte = "Couleur du dégradé", si = Degrade,
+				aide = "Ce bouton ouvre le sélecteur de couleur. La couleur que tu choisis sert au style « Dégradé ».",
 				lire = function() return db.r, db.g, db.b end,
 				ecrire = function(r, g, b) db.r, db.g, db.b = r, g, b end },
-			{ genre = "curseur", texte = "Opacité du dégradé", cle = "a", min = 0.1, max = 1, pas = 0.05, format = Pourcent,
-				si = function() return db.style == "degrade" end },
+			{ genre = "curseur", texte = "Opacité du dégradé", cle = "a", min = 0.1, max = 1, pas = 0.05, format = Pourcent, si = Degrade,
+				aide = "Ce curseur rend le dégradé plus ou moins transparent. À 100 %, il est opaque." },
 		} },
-		{ titre = "Mise en page des barres de nom", compte = "membres de la guilde", lignes = {
-			{ genre = "case", texte = "Nom à gauche, au-dessus de la barre de vie", cle = "nomGauche" },
-			{ genre = "case", texte = "Barre d'incantation au-dessus du nom", cle = "incantationHaut",
-				aide = "Décochée : /reload pour la remettre à sa place d'origine." },
-			{ genre = "case", texte = "Améliorations sous la barre de vie", cle = "aurasSous" },
-			{ genre = "case", texte = "Nom et guilde des joueurs alliés toujours affichés", cle = "nomsAllies", apres = SurActivation,
-				aide = "Affiche les barres de nom alliées en permanence ; hors guilde et hors groupe : le nom et la guilde seulement." },
+		{ titre = "Mise en page des barres de nom", lignes = {
+			{ genre = "case", texte = "Placer le nom à gauche, au-dessus de la barre de vie", cle = "nomGauche",
+				aide = "Le nom des membres de la guilde se place à gauche, juste au-dessus de leur barre de vie. Si tu décoches cette case, tu dois recharger l'interface pour que le nom revienne au centre." },
+			{ genre = "case", texte = "Placer la barre d'incantation au-dessus du nom", cle = "incantationHaut",
+				aide = "La barre d'incantation des membres de la guilde s'affiche au-dessus de leur nom plutôt qu'en dessous. Si tu décoches cette case, tu dois recharger l'interface pour qu'elle retrouve sa place d'origine." },
+			{ genre = "case", texte = "Ranger les améliorations sous la barre de vie", cle = "aurasSous",
+				aide = "Les icônes d'améliorations et d'affaiblissements des membres de la guilde se rangent sous leur barre de vie. Elles ne cachent plus leur nom." },
+			{ genre = "case", texte = "Toujours afficher le nom des joueurs alliés", cle = "nomsAllies", apres = SurActivation,
+				aide = "Le jeu affiche en permanence la barre de nom des joueurs alliés. Pour ceux qui ne sont ni dans ta guilde ni dans ton groupe, tu vois seulement leur nom et leur guilde." },
 		} },
 		{ titre = "Marques sur les ennemis", lignes = {
-			{ genre = "case", texte = "« ! » sur les ennemis de quête", cle = "objectifsPlaques",
-				aide = "Jaune : pour moi ; bleu : pour un membre de mon groupe ; vert : pour les deux.",
+			{ genre = "case", texte = "Marquer les ennemis de quête d'un « ! »", cle = "objectifsPlaques",
+				aide = "Un « ! » apparaît à droite de la barre de nom des ennemis à tuer ou à dépouiller pour une quête en cours. Il est jaune pour tes quêtes, bleu pour celles d'un membre de ton groupe et vert pour les deux.",
 				apres = function() if ns.MajObjectifsPlaques then ns.MajObjectifsPlaques() end end },
-			CaseWowdex("Losange sur les rares à capturer et les monstres pistés", "plaques", nil,
+			CaseWowdex("Marquer les monstres du WoWdex d'un losange", "plaques",
+				"Un losange apparaît sur la barre de nom des rares que tu n'as pas encore capturés et des monstres que tu pistes dans le WoWdex.",
 				function() if ns.MajPlaquesWowdex then ns.MajPlaquesWowdex() end end),
 		} },
 	}
@@ -858,125 +900,176 @@ ONGLETS[3] = { id = "reperes", nom = "Repères", cartes = function()
 			lire = function() return tonumber(db[cle]) or guilde end,
 			ecrire = function(v) db[cle] = v; MajReperes() end }
 	end
+	local function Case(texte, cle, aide)
+		return { texte = texte, cle = cle, aide = aide, apres = MajReperes, si = ReperesActifs }
+	end
 	return {
-		{ titre = "Portraits au bord de l'écran", compte = "membres de ma carte", lignes = {
-			{ genre = "case", texte = "Afficher les membres de ma zone sur le tour de l'écran", cle = "reperes", apres = MajReperes },
+		{ titre = "Apparence des repères", lignes = {
+			{ genre = "case", texte = "Afficher les repères au bord de l'écran", cle = "reperes", apres = MajReperes,
+				aide = "Un repère est le portrait d'un membre de la guilde, posé au bord de ton écran dans la direction où il se trouve. Tu vois ainsi où sont les membres présents sur ta carte. Seuls les membres qui partagent leur position ont un repère." },
 			{ genre = "curseur", texte = "Taille des portraits", cle = "reperesTaille", min = 24, max = 96, pas = 2, format = Pixels,
+				aide = "Ce curseur agrandit ou réduit le portrait de chaque repère.",
 				apres = MajReperes, si = ReperesActifs },
 			{ genre = "puces", texte = "Image", cle = "reperesImage", apres = MajReperes, si = ReperesActifs,
+				aide = "Tu choisis ce que montre chaque repère : le portrait du personnage ou l'icône de sa classe. Avec « Portrait », un membre qui n'a pas de portrait n'a pas de repère.",
 				options = { { "portrait", "Portrait" }, { "classe", "Icône de classe" } } },
 			{ genre = "puces", texte = "Anneau", cle = "reperesCadre", apres = MajReperes, si = ReperesActifs,
+				aide = "Tu peux entourer chaque repère d'un anneau de couleur. La couleur vient de la classe du membre, de son rôle ou de ton habillage.",
 				options = { { "aucun", "Aucun" }, { "classe", "Classe" }, { "role", "Rôle" }, { "accent", "Habillage" } } },
 			{ genre = "cases", colonnes = 2, cases = {
-				{ texte = "Nom", cle = "reperesNom", apres = MajReperes, si = ReperesActifs },
-				{ texte = "Distance", cle = "reperesDistance", apres = MajReperes, si = ReperesActifs },
-				{ texte = "Flèches hors du champ de vision", cle = "reperesFleches", apres = MajReperes, si = ReperesActifs },
+				Case("Afficher le nom", "reperesNom", "Le nom du membre s'écrit sous son repère, à la couleur de sa classe."),
+				Case("Afficher la distance", "reperesDistance", "La distance qui te sépare du membre s'écrit sous son repère."),
+				Case("Afficher une flèche vers les membres hors de vue", "reperesFleches",
+					"Une flèche t'indique de quel côté tourner quand le membre est sur ta gauche, sur ta droite ou derrière toi."),
 			} },
 			{ genre = "curseur", texte = "Taille du texte", cle = "reperesTexte", min = 0.7, max = 1.6, pas = 0.05, format = Pourcent,
+				aide = "Ce curseur agrandit ou réduit le nom et la distance écrits sous les repères.",
 				apres = MajReperes, si = ReperesActifs },
 			{ genre = "curseur", texte = "Opacité", cle = "reperesOpacite", min = 0.3, max = 1, pas = 0.05, format = Pourcent,
+				aide = "Ce curseur rend les repères plus ou moins transparents. À 100 %, ils sont opaques.",
 				apres = MajReperes, si = ReperesActifs },
-			{ genre = "bouton", texte = "Aperçu (8 secondes)", largeur = 170,
-				aide = "Montre quatre faux repères à ton image (en haut, sur les côtés, en bas) pour régler l'apparence sans attendre qu'un membre passe sur ta carte.",
+			{ genre = "bouton", texte = "Voir un aperçu", largeur = 170,
+				aide = "Ce bouton affiche quatre faux repères pendant 8 secondes. Tu peux ainsi régler leur apparence sans attendre qu'un membre arrive sur ta carte.",
 				clic = function() if ns.ApercuReperes then ns.ApercuReperes(8) end end },
 		} },
-		{ titre = "Quand les afficher", lignes = {
-			{ genre = "choix", texte = "Qui", cle = "reperesQui", apres = MajReperes, si = ReperesActifs,
-				options = { { "tous", "Tous les membres de ma carte" }, { "groupe", "Mon groupe seulement" }, { "horsGroupe", "Hors de mon groupe" } } },
+		{ titre = "Conditions d'affichage", lignes = {
+			{ genre = "choix", texte = "Membres", cle = "reperesQui", apres = MajReperes, si = ReperesActifs,
+				aide = "Tu choisis quels membres ont un repère : tous ceux de ta carte, seulement ceux de ton groupe, ou seulement ceux qui n'en font pas partie.",
+				options = { { "tous", "Tous les membres de ma carte" }, { "groupe", "Seulement mon groupe" }, { "horsGroupe", "Seulement hors de mon groupe" } } },
 			{ genre = "choix", texte = "Touche", cle = "reperesTouche", apres = MajReperes, si = ReperesActifs,
-				aide = "Les repères peuvent ne s'afficher que tant que tu tiens une touche.",
+				aide = "Tu peux demander à l'addon de n'afficher les repères que pendant que tu tiens une touche. Avec « Toujours affichés », ils restent à l'écran.",
 				options = { { "toujours", "Toujours affichés" }, { "alt", "En tenant Alt" }, { "ctrl", "En tenant Ctrl" }, { "maj", "En tenant Maj" } } },
-			{ genre = "cases", colonnes = 2, cases = {
-				{ texte = "En combat", cle = "reperesCombat", apres = MajReperes, si = ReperesActifs },
-				{ texte = "En ville (zone de repos)", cle = "reperesRepos", apres = MajReperes, si = ReperesActifs },
-				{ texte = "En vol (griffon)", cle = "reperesVol", apres = MajReperes, si = ReperesActifs },
-				{ texte = "Membres derrière moi", cle = "reperesDerriere", apres = MajReperes, si = ReperesActifs },
-				{ texte = "Membres sur un autre layer", cle = "reperesAutreLayer", apres = MajReperes, si = ReperesActifs },
+			{ genre = "cases", colonnes = 1, cases = {
+				Case("Afficher en combat", "reperesCombat", "Les repères restent affichés pendant que tu combats. Si tu décoches cette case, ils disparaissent le temps du combat."),
+				Case("Afficher en ville", "reperesRepos", "Les repères restent affichés dans les zones de repos, comme les capitales et les auberges."),
+				Case("Afficher en vol", "reperesVol", "Les repères restent affichés pendant un trajet en griffon."),
+				Case("Afficher les membres hors de mon champ de vision", "reperesDerriere",
+					"Les membres qui sont sur tes côtés ou derrière toi ont un repère sur les bords ou en bas de l'écran. Si tu décoches cette case, seuls les membres qui sont devant toi ont un repère."),
+				Case("Afficher les membres d'un autre layer", "reperesAutreLayer",
+					"Un layer est une copie de la zone. Un membre qui est sur un autre layer que toi reste invisible en jeu, même tout près. Si tu décoches cette case, il n'a plus de repère."),
 			} },
-			{ genre = "note", lignes = 2, texte = "Une case décochée cache les repères dans cette situation. Le fil d'Ariane (« Suivre sa trace ») reste toujours affiché." },
+			{ genre = "note", lignes = 2, texte = "Le repère doré de « Suivre sa trace » reste toujours affiché, quelles que soient ces conditions." },
 		} },
-		{ titre = "Distances et place", lignes = {
-			Guilde("distanceMinReperes", "À partir de", 0, 500, 10, tonumber(CFG.distanceMinReperes) or 100, Distance,
-				"Un membre plus proche que cette distance n'a pas de repère : tu le vois déjà en jeu. 0 : toujours un repère."),
-			{ genre = "curseur", texte = "Jusqu'à", cle = "reperesDistanceMax", min = 0, max = 3000, pas = 50, apres = MajReperes,
-				format = function(v) return v <= 0 and "illimité" or Distance(v) end,
-				aide = "Un membre plus loin que cette distance n'a pas de repère. Tout à gauche : sans limite." },
-			{ genre = "curseur", texte = "Nombre de repères au plus", cle = "reperesMax", min = 1, max = 25, pas = 1, apres = MajReperes,
+		{ titre = "Distances et emplacement", lignes = {
+			Guilde("distanceMinReperes", "Distance minimale", 0, 500, 10, tonumber(CFG.distanceMinReperes) or 100, Distance,
+				"Un membre plus proche que cette distance n'a pas de repère, car tu le vois déjà en jeu. À 0, tous les membres ont un repère."),
+			{ genre = "curseur", texte = "Distance maximale", cle = "reperesDistanceMax", min = 0, max = 3000, pas = 50, apres = MajReperes,
+				format = function(v) return v <= 0 and "illimitée" or Distance(v) end,
+				aide = "Un membre plus éloigné que cette distance n'a pas de repère. Place le curseur tout à gauche pour ne fixer aucune limite." },
+			{ genre = "curseur", texte = "Nombre maximum de repères", cle = "reperesMax", min = 1, max = 25, pas = 1, apres = MajReperes,
 				format = function(v) return ("%d"):format(math.floor(v + 0.5)) end,
-				aide = "Quand il y a plus de membres que ça sur ta carte, seuls les plus proches ont un repère." },
-			Guilde("hautReperes", "Repères du haut", 10, 200, 2, tonumber(CFG.hautReperes) or 34, Pixels,
-				"Distance entre le haut de l'écran et les repères des membres qui sont devant toi."),
-			Guilde("basReperes", "Repères du bas", 60, 400, 5, tonumber(CFG.basReperes) or 150, Pixels,
-				"Distance entre le bas de l'écran et les repères des membres qui sont derrière toi (au-dessus de tes barres d'action)."),
+				aide = "L'addon n'affiche jamais plus de repères que ce nombre. Quand il y a plus de membres sur ta carte, il garde les plus proches." },
+			Guilde("hautReperes", "Écart avec le haut de l'écran", 10, 200, 2, tonumber(CFG.hautReperes) or 34, Pixels,
+				"Ce curseur règle l'écart entre le haut de l'écran et les repères des membres qui sont devant toi."),
+			Guilde("basReperes", "Écart avec le bas de l'écran", 60, 400, 5, tonumber(CFG.basReperes) or 150, Pixels,
+				"Ce curseur règle l'écart entre le bas de l'écran et les repères des membres qui sont derrière toi. Augmente-le si ces repères passent sous tes barres d'action."),
 		} },
 	}
 end }
 
 ONGLETS[4] = { id = "carte", nom = "Carte", cartes = function()
 	local CFG = ns.Config or {}
+	local function MembresAffiches() return db.membresCarte ~= false end
 	local function SouvenirsAffiches() return db.souvenirsCarte ~= false end
-	local function Genre(texte, cle)
-		local d = CaseCoupable(texte, "souvenirsGenres", cle, nil, MajCarteMonde)
+	local function Genre(texte, cle, aide)
+		local d = CaseCoupable(texte, "souvenirsGenres", cle, aide, MajCarteMonde)
 		d.si = SouvenirsAffiches
 		return d
 	end
 	return {
-		{ titre = "Membres de la guilde", compte = "carte du monde", lignes = {
+		{ titre = "Membres de la guilde", lignes = {
 			{ genre = "case", texte = "Afficher les membres sur la carte du monde", cle = "membresCarte", apres = MajCarteMonde,
-				aide = "Les membres qui partagent leur position. Décochée : ils n'apparaissent plus sur ta carte (tu continues de partager la tienne, si tu l'as choisi)." },
-			{ genre = "case", texte = "Leur portrait (sinon un point de la couleur de la classe)", cle = "portraitsCarte", apres = MajCarteMonde,
-				si = function() return db.membresCarte ~= false end },
-			{ genre = "curseur", texte = "Taille", min = 8, max = 40, pas = 1, format = Pixels,
-				aide = "Taille du point des membres sur la carte du monde (leur portrait est un peu plus grand).",
-				si = function() return db.membresCarte ~= false end,
+				aide = "Les membres qui partagent leur position apparaissent sur ta carte du monde. Si tu décoches cette case, tu ne les vois plus. Eux continuent de te voir tant que tu partages ta position." },
+			{ genre = "case", texte = "Afficher leur portrait", cle = "portraitsCarte", apres = MajCarteMonde, si = MembresAffiches,
+				aide = "Chaque membre est représenté par son portrait. Si tu décoches cette case, il est représenté par un point à la couleur de sa classe." },
+			{ genre = "curseur", texte = "Taille des membres", min = 8, max = 40, pas = 1, format = Pixels, si = MembresAffiches,
+				aide = "Ce curseur agrandit ou réduit les membres sur la carte du monde.",
 				lire = function() return ns.TaillePointCarte and ns.TaillePointCarte() or (tonumber(CFG.taillePointCarte) or 16) end,
 				ecrire = function(v) db.taillePointCarte = v; MajCarteMonde() end },
 		} },
-		{ titre = "Souvenirs de la guilde", compte = "les grands moments, là où ils sont arrivés", lignes = {
+		{ titre = "Souvenirs de la guilde", lignes = {
 			{ genre = "case", texte = "Afficher les souvenirs sur la carte du monde", cle = "souvenirsCarte", apres = MajCarteMonde,
-				aide = "Un anneau de couleur à l'endroit où un membre a atteint un niveau rond, appris un métier, passé un palier ou gagné un tirage. Aussi : /smb souvenirs." },
-			{ genre = "cases", colonnes = 3, cases = {
-				Genre("|cffffd100Niveaux|r", "N"), Genre("|cffff9933Métiers|r", "M"), Genre("|cffb070ffTirages|r", "T"),
+				aide = "Un souvenir est un anneau de couleur posé à l'endroit où un membre a atteint un niveau rond, appris un métier ou gagné un tirage au sort. Passe la souris dessus pour lire qui, quoi et quand. Si tu décoches cette case, les souvenirs sont cachés mais aucun n'est effacé." },
+			{ genre = "cases", colonnes = 1, cases = {
+				Genre("Afficher les |cffffd100niveaux atteints|r", "N", "Les anneaux jaunes marquent les niveaux ronds atteints par les membres : 10, 20, 30 et ainsi de suite."),
+				Genre("Afficher les |cffff9933métiers appris|r", "M", "Les anneaux orange marquent les métiers appris par les membres et leurs paliers de métier."),
+				Genre("Afficher les |cffb070fftirages gagnés|r", "T", "Les anneaux violets marquent les tirages au sort gagnés par les membres."),
 			} },
 			{ genre = "choix", texte = "Ancienneté", cle = "souvenirsAge", apres = MajCarteMonde, si = SouvenirsAffiches,
-				options = { { 0, "Tous les souvenirs" }, { 7, "Les 7 derniers jours" }, { 30, "Les 30 derniers jours" }, { 90, "Les 90 derniers jours" } } },
-			{ genre = "note", lignes = 2, texte = "Les souvenirs cachés ne sont pas effacés : ils reviennent dès que tu recoches la case." },
+				aide = "Tu peux cacher les souvenirs trop anciens. L'addon les garde, et ils reviennent quand tu choisis « Tous les souvenirs ».",
+				options = { { 0, "Tous les souvenirs" }, { 7, "Ceux des 7 derniers jours" }, { 30, "Ceux des 30 derniers jours" }, { 90, "Ceux des 90 derniers jours" } } },
 		} },
 	}
 end }
 
+-- ce qu'annonce chaque type de bulle (infobulle de sa case)
+local AIDES_NOTIFS = {
+	demandes = "Une bulle te prévient quand une demande de la guilde te concerne : une nouvelle demande que tu peux honorer, ou une des tiennes dont un membre s'occupe.",
+	aide = "Une bulle te prévient quand un membre appelle la guilde à l'aide, ou quand il te demande de l'inviter pour rejoindre ton layer.",
+	niveaux = "Une bulle t'annonce les montées de niveau des membres.",
+	metiers = "Une bulle t'annonce qu'un membre a appris un métier ou franchi un palier de métier.",
+	evenements = "Une bulle te prévient quand un nouvel événement de guilde est créé.",
+	quetes = "Une bulle te prévient quand un membre fait la même quête que toi, ou quand il est tout près de toi.",
+	tirages = "Une bulle te prévient d'un tirage au sort ou d'un appel au Bizkit.",
+	sondages = "Une bulle t'annonce un nouveau sondage, puis son résultat.",
+	version = "Une bulle te prévient quand une nouvelle version de l'addon est sortie.",
+	wowdex = "Une bulle t'annonce les nouvelles du WoWdex de la guilde.",
+	cena = "La montée de niveau d'un membre déclenche une fête à l'écran, avec de la musique et des confettis. Tu peux la revoir en tapant /smb cena.",
+	motus = "Une bulle te propose le mot du jour du WoWTUS quand tu décolles en griffon.",
+	gu = "Une chope descend à l'écran quand un membre écrit le cri de guilde.",
+	absence = "À ta connexion, une bulle résume ce qui s'est passé dans la guilde pendant ton absence.",
+	reperes = "Une bulle te tient au courant quand tu suis la trace d'un membre.",
+}
+
 ONGLETS[5] = { id = "bulles", nom = "Bulles", cartes = function()
 	local cases = {}
-	for _, n in ipairs(NOTIFS) do cases[#cases + 1] = CaseCoupable(n[2], "notifs", n[1]) end
-	cases[#cases + 1] = CaseWowdex("Rare en vue", "alertes", "L'alerte du WoWdex quand un rare que tu n'as pas capturé, ou un monstre que tu pistes, est en vue.")
+	for _, n in ipairs(NOTIFS) do cases[#cases + 1] = CaseCoupable(n[2], "notifs", n[1], AIDES_NOTIFS[n[1]]) end
+	cases[#cases + 1] = CaseWowdex("Rare en vue", "alertes", "Une alerte te prévient quand un rare que tu n'as pas capturé, ou un monstre que tu pistes, est en vue.")
 	cases[#cases + 1] = { genre = "case", texte = "Annonces de guilde",
-		aide = "Les bulles d'annonce de la guilde (montées de niveau, métiers, paliers) et le résumé d'absence. Aussi : /smb annonces.",
+		aide = "Cette case commande d'un coup toutes les annonces de la guilde : les montées de niveau, les métiers et le résumé d'absence. Si tu la décoches, aucune de ces bulles ne s'affiche.",
 		lire = function() return db.annoncesGuilde ~= false end,
 		ecrire = function(v) if v then db.annoncesGuilde = nil else db.annoncesGuilde = false end end }
+	local function Deplacee() return ns.BulleDeplacee and ns.BulleDeplacee() or false end
 	return {
-		{ titre = "Types de bulles", compte = "bulles du médaillon", large = true, lignes = {
+		{ titre = "Bulles à afficher", large = true, lignes = {
 			{ genre = "cases", colonnes = 5, cases = cases },
 		} },
 		{ titre = "Ne pas déranger", lignes = {
-			{ genre = "case", texte = "Ne pas déranger (coupe toutes les bulles)",
-				aide = "La guilde voit une lune devant ton nom. À la sortie du mode, un message te dit ce qui est passé. Aussi : /smb calme 30 (pour 30 minutes).",
+			{ genre = "case", texte = "Couper toutes les bulles (ne pas déranger)",
+				aide = "Ce mode coupe toutes les bulles de l'addon. La guilde voit une lune devant ton nom. Quand tu le quittes, un message te dit combien de bulles ont été coupées.",
 				lire = function() return ns.NePasDeranger and ns.NePasDeranger() end,
 				ecrire = function(v) if ns.BasculerCalme then ns.BasculerCalme(v and true or false) end end },
 			{ genre = "case", texte = "Suivre le /dnd du jeu",
+				aide = "Le mode « Ne pas déranger » de l'addon s'allume et s'éteint en même temps que le /dnd du jeu.",
 				lire = function() return db.calmeSuitDnd ~= false end,
 				ecrire = function(v) if v then db.calmeSuitDnd = nil else db.calmeSuitDnd = false end end },
 		} },
-		{ titre = "Apparence des bulles", lignes = {
+		{ titre = "Affichage des bulles", lignes = {
 			{ genre = "curseur", texte = "Durée d'affichage", cle = "bullesDuree", min = 4, max = 30, pas = 1,
+				aide = "Ce curseur règle le temps pendant lequel une bulle reste à l'écran avant de disparaître.",
 				format = function(v) return ("%d s"):format(math.floor(v + 0.5)) end },
-			{ genre = "curseur", texte = "Taille", cle = "bullesTaille", min = 0.8, max = 1.8, pas = 0.05 },
-			{ genre = "choix", texte = "Place", cle = "bullesPlace",
-				options = { { "medaillon", "À côté du médaillon" }, { "hautDroite", "En haut à droite de l'écran" },
-					{ "haut", "En haut, au centre" }, { "bas", "En bas, au centre" } } },
-			{ genre = "case", texte = "Son à l'arrivée d'une bulle", cle = "bullesSon" },
-			{ genre = "bouton", texte = "Essayer une bulle", largeur = 170,
+			{ genre = "curseur", texte = "Taille", cle = "bullesTaille", min = 0.8, max = 1.8, pas = 0.05,
+				aide = "Ce curseur agrandit ou réduit les bulles." },
+			{ genre = "case", texte = "Jouer un son à l'arrivée d'une bulle", cle = "bullesSon",
+				aide = "Un son t'avertit quand une bulle apparaît. Si tu décoches cette case, les bulles arrivent en silence." },
+			{ genre = "bouton", texte = "Déplacer la bulle", largeur = 220,
+				aide = "Ce bouton affiche une bulle modèle. Glisse-la à la souris là où tu veux voir les bulles, puis clique dessus pour terminer. Tant que tu ne l'as pas déplacée, la bulle s'affiche à côté du médaillon.",
+				texteVif = function() return (ns.BulleEnDeplacement and ns.BulleEnDeplacement()) and "Terminer le déplacement" or "Déplacer la bulle" end,
+				clic = function() if ns.DeplacerBulle then ns.DeplacerBulle() end end },
+			{ genre = "choix", texte = "Point d'ancrage", si = Deplacee,
+				aide = "Une bulle est plus ou moins grande selon son texte. Le point d'ancrage est le point de la bulle qui reste à l'endroit que tu as choisi : la bulle grandit à partir de lui. Avec « En haut à gauche », par exemple, elle s'étend vers la droite et vers le bas. Ce réglage sert une fois la bulle déplacée.",
+				options = { { "TOPLEFT", "En haut à gauche" }, { "TOP", "En haut" }, { "TOPRIGHT", "En haut à droite" },
+					{ "LEFT", "À gauche" }, { "CENTER", "Au centre" }, { "RIGHT", "À droite" },
+					{ "BOTTOMLEFT", "En bas à gauche" }, { "BOTTOM", "En bas" }, { "BOTTOMRIGHT", "En bas à droite" } },
+				lire = function() return Lire("bullesAncre") end,
+				ecrire = function(v) if ns.PoserAncreBulle then ns.PoserAncreBulle(v) else db.bullesAncre = v end end },
+			{ genre = "bouton", texte = "Remettre la bulle à côté du médaillon", largeur = 290, si = Deplacee,
+				aide = "Ce bouton oublie l'endroit que tu as choisi. Les bulles s'affichent de nouveau à côté du médaillon.",
+				clic = function() if ns.ReplacerBulle then ns.ReplacerBulle() end end },
+			{ genre = "bouton", texte = "Essayer une bulle", largeur = 220,
+				aide = "Ce bouton affiche une bulle d'essai. Tu vois ainsi le résultat de tes réglages. La bulle ne s'affiche pas tant que le mode « Ne pas déranger » est allumé.",
 				clic = function()
-					if ns.Notifier then ns.Notifier(nil, "SMB Forever", "Voici une bulle d'essai. Clic : la fermer.", nil, function() end) end
+					if ns.Notifier then ns.Notifier(nil, "SMB Forever", "Voici une bulle d'essai. Clique dessus pour la fermer.", nil, function() end) end
 				end },
 		} },
 	}
@@ -984,19 +1077,24 @@ end }
 
 ONGLETS[6] = { id = "infobulles", nom = "Infobulles", cartes = function()
 	return {
-		{ titre = "Dans les infobulles du jeu", compte = "ce que l'addon y ajoute", lignes = {
-			CaseCoupable("Pseudo et personnages des membres survolés", "infobulles", "identite"),
-			CaseCoupable("WoWdex sur les monstres (numéro, capturé, à capturer)", "infobulles", "wowdex"),
-			CaseCoupable("« Untel demande cet objet » sur les objets", "infobulles", "demandes"),
-			CaseCoupable("Rappel « Alt + clic : encyclopédie » sur les objets", "infobulles", "encyclo"),
-			{ genre = "case", texte = "Alt + clic sur un objet ouvre l'encyclopédie", cle = "altClic",
-				aide = "Décochée : Alt + clic ne fait plus rien, et le rappel disparaît des infobulles. /smb encyclo ouvre toujours l'encyclopédie." },
+		{ titre = "Infobulles du jeu", lignes = {
+			CaseCoupable("Afficher le pseudo des membres", "infobulles", "identite",
+				"Quand tu survoles un membre de la guilde, son infobulle indique son pseudo et son personnage principal."),
+			CaseCoupable("Afficher le WoWdex sur les monstres", "infobulles", "wowdex",
+				"Quand tu survoles un monstre, son infobulle indique son numéro dans le WoWdex et si tu l'as déjà capturé."),
+			CaseCoupable("Afficher les demandes sur les objets", "infobulles", "demandes",
+				"Quand tu survoles un objet qu'un membre a demandé, son infobulle indique qui le demande."),
+			CaseCoupable("Afficher le rappel de l'encyclopédie", "infobulles", "encyclo",
+				"L'infobulle des objets te rappelle qu'un Alt + clic ouvre l'encyclopédie."),
+			{ genre = "case", texte = "Ouvrir l'encyclopédie avec Alt + clic", cle = "altClic",
+				aide = "Un Alt + clic sur un objet ouvre sa page dans l'encyclopédie. Tu y lis où il tombe, qui le vend et qui sait le fabriquer. Si tu décoches cette case, tu peux toujours l'ouvrir en tapant /smb encyclo." },
 		} },
 		{ titre = "Infobulles de l'addon", lignes = {
-			{ genre = "case", texte = "Infobulles d'aide sur les boutons et les réglages", cle = "infobullesAide" },
+			{ genre = "case", texte = "Afficher les infobulles d'aide", cle = "infobullesAide",
+				aide = "Les infobulles d'aide sont les explications qui apparaissent quand tu survoles un bouton ou un réglage de l'addon, comme celle que tu lis en ce moment. Si tu décoches cette case, elles n'apparaissent plus." },
 			{ genre = "puces", texte = "Style", cle = "infobullesStyle", si = function() return db.infobullesAide ~= false end,
+				aide = "Tu choisis l'aspect des infobulles d'aide : celui des infobulles du jeu ou celui de ton habillage. Les infobulles des objets, des membres et des monstres gardent toujours l'aspect du jeu.",
 				options = { { "jeu", "Celui du jeu" }, { "addon", "Celui de l'habillage" } } },
-			{ genre = "note", lignes = 3, texte = "Le style ne concerne que les infobulles d'aide (un titre et un texte). Celles des objets, des membres et des monstres restent les infobulles du jeu." },
 		} },
 	}
 end }
@@ -1005,6 +1103,7 @@ ONGLETS[7] = { id = "apparence", nom = "Apparence", cartes = function()
 	return {
 		{ titre = "Habillage", lignes = {
 			{ genre = "choix", texte = "Habillage", libelle = 120,
+				aide = "Un habillage change les couleurs de toute l'interface de l'addon. Tu peux en changer quand tu veux.",
 				options = function()
 					local t = {}
 					for _, h in ipairs(ns.Habillages and ns.Habillages() or {}) do
@@ -1014,17 +1113,19 @@ ONGLETS[7] = { id = "apparence", nom = "Apparence", cartes = function()
 				end,
 				lire = function() return ns.HabillageActif and ns.HabillageActif() or "smb" end,
 				ecrire = function(v) if ns.ChoisirHabillage then ns.ChoisirHabillage(v) end end },
-			{ genre = "couleur", texte = "Couleur d'accent", libelle = 120, texteDefaut = "Celle de l'habillage",
-				aide = "La couleur des titres, des boutons et des éléments choisis. Elle remplace celle de l'habillage, quel qu'il soit.",
+			{ genre = "couleur", texte = "Couleur d'accent", libelle = 120,
+				aide = "La couleur d'accent est celle des titres, des boutons et des éléments choisis. Ce bouton ouvre le sélecteur de couleur. La couleur que tu choisis remplace celle de l'habillage.",
+				texteDefaut = "Reprendre celle de l'habillage", largeurDefaut = 210,
+				aideDefaut = "Ce bouton oublie ta couleur d'accent. L'addon reprend celle de l'habillage.",
 				lire = function() return C.orFonce[1], C.orFonce[2], C.orFonce[3] end,
 				ecrire = function(r, g, b) db.accent = { r, g, b }; MajHabillage() end,
 				defaut = function() db.accent = nil; MajHabillage() end },
 			{ genre = "curseur", texte = "Opacité du fond", libelle = 120, min = 0.5, max = 1, pas = 0.02, format = Pourcent,
-				aide = "L'opacité du fond de la fenêtre. Elle remplace celle de l'habillage, quel qu'il soit.",
+				aide = "Ce curseur rend le fond de la fenêtre plus ou moins transparent. À 100 %, il est opaque. Ta valeur remplace celle de l'habillage.",
 				lire = function() return C.fond[4] end,
 				ecrire = function(v) db.opaciteFenetre = v; MajHabillage() end },
-			{ genre = "note", lignes = 3, texte = "Le changement se voit tout de suite, mais quelques éléments déjà affichés gardent leurs anciennes couleurs jusqu'au rechargement de l'interface." },
-			{ genre = "bouton", texte = "Recharger l'interface", largeur = 170,
+			{ genre = "bouton", texte = "Recharger l'interface", largeur = 190,
+				aide = "Après un changement d'habillage, certains éléments déjà affichés gardent leurs anciennes couleurs. Ce bouton recharge l'interface du jeu pour que tout prenne les nouvelles couleurs. Le rechargement dure quelques secondes.",
 				clic = function()
 					local recharger = (C_UI and C_UI.Reload) or ReloadUI
 					if recharger then recharger() end
@@ -1032,14 +1133,14 @@ ONGLETS[7] = { id = "apparence", nom = "Apparence", cartes = function()
 		} },
 		{ titre = "Aperçu", lignes = { { genre = "libre", creer = BlocApercu } } },
 		{ titre = "Habillages d'autres addons", large = true, lignes = {
-			{ genre = "note", lignes = 3,
+			{ genre = "note", lignes = 2,
 				maj = function()
 					local autres = {}
 					for _, h in ipairs(ns.Habillages and ns.Habillages() or {}) do
 						if not h.integre then autres[#autres + 1] = h.nom end
 					end
-					return "Un autre addon peut ajouter son habillage à la liste (couleurs, textures des cadres, retouches élément par élément) avec GuildUpSMB.AjouterHabillage : le README l'explique, avec un exemple prêt à copier dans exemples/. "
-						.. (#autres > 0 and ("Installés : " .. table.concat(autres, ", ") .. ".") or "Aucun n'est installé pour l'instant.")
+					return "Un autre addon peut ajouter son habillage à cette liste. Le fichier README de SMB Forever explique comment en créer un. "
+						.. (#autres > 0 and ("Tu as installé : " .. table.concat(autres, ", ") .. ".") or "Tu n'en as installé aucun pour l'instant.")
 				end },
 		} },
 	}
@@ -1047,7 +1148,7 @@ end }
 
 ONGLETS[8] = { id = "debug", nom = "Debug", cartes = function()
 	return {
-		{ titre = "Debug", compte = "/smb debug pour cacher", large = true, lignes = { { genre = "libre", creer = BlocDebug } } },
+		{ titre = "Debug", large = true, lignes = { { genre = "libre", creer = BlocDebug } } },
 	}
 end }
 
@@ -1098,7 +1199,7 @@ local function CreerPage(parent)
 		ToutRafraichir()
 		p.Maj()
 	end)
-	UI.Infobulle(reset, "Réinitialiser les réglages", "Remet tous les réglages de cette page par défaut. Tes demandes, ton profil et tes données sont gardés.")
+	UI.Infobulle(reset, "Réinitialiser les réglages", "Ce bouton remet tous les réglages de cette page à leur valeur d'origine. Tes demandes, ton profil et tes données sont gardés.")
 	page = p
 	p.Ouvrir(1)
 	return p

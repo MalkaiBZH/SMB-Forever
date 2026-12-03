@@ -384,6 +384,15 @@ end)
 
 local page
 local ONGLETS = { "general", "plaques", "reperes", "carte", "bulles", "infobulles", "apparence", "debug" }
+-- chaque infobulle posée par la page est notée : [cadre] = { titre, texte }
+local infobulles = {}
+do
+	local Infobulle = UI.Infobulle
+	UI.Infobulle = function(cadre, titre, texte)
+		infobulles[cadre] = { titre, texte }
+		return Infobulle(cadre, titre, texte)
+	end
+end
 
 Etape("page Options : création, onglet Général", function()
 	page = creerOptions(Factice("Parent"))
@@ -424,6 +433,103 @@ Etape("page Options : chaque onglet se monte, se recale, tout se clique et se su
 	assert(GuildUpInfobulle and GuildUpInfobulle.titre.__texte, "l'infobulle de l'addon n'a pas servi")
 end)
 
+Etape("page Options : chaque réglage a son infobulle, écrite en phrases", function()
+	-- un réglage de la page : une case, un curseur, une liste de choix ou une puce, dans une carte d'onglet
+	local sans, n = {}, 0
+	for _, f in ipairs(cadres) do
+		local carte = f.__parent
+		local puces = carte and rawget(carte, "boutons") and rawget(carte, "Choisir") and not rawget(carte, "Compte")
+		local dansCarte = carte and rawget(carte, "titre") and rawget(carte, "vide")
+		local dansPuces = puces and carte.__parent and rawget(carte.__parent, "titre") and rawget(carte.__parent, "vide")
+		local reglage = (dansCarte and (rawget(f, "carre") or f.__genre == "Slider" or rawget(f, "options")
+			or (f.__genre == "Button" and rawget(f, "texte") and rawget(f, "Ecrire")))) or dansPuces
+		local apercu = dansCarte and carte.titre.__texte == "Aperçu" or (dansPuces and carte.__parent.titre.__texte == "Aperçu")
+		if reglage and not apercu then
+			n = n + 1
+			if not infobulles[f] then
+				local t = rawget(f, "texte")
+				sans[#sans + 1] = (t and t.__texte) or (carte.titre and carte.titre.__texte) or f.__genre
+			end
+		end
+	end
+	assert(n > 90, "réglages trouvés dans la page : " .. n)
+	assert(#sans == 0, "réglages sans infobulle : " .. table.concat(sans, " | "))
+	-- le style : des phrases complètes, qui finissent par un point, sans tournure télégraphique
+	local fautes = {}
+	for _, i in pairs(infobulles) do
+		local texte = i[2]
+		if type(texte) ~= "string" or #texte < 30 or not texte:find("%.$") or texte:find("^%l")
+			or texte:find("Décochée") or texte:find("Cochée") or texte:find(" vous ") or texte:find("^%(") then
+			fautes[#fautes + 1] = tostring(i[1]) .. " → " .. tostring(texte)
+		end
+	end
+	assert(#fautes == 0, "infobulles à réécrire : " .. table.concat(fautes, " | "))
+end)
+
+Etape("bulle : la déplacer à la souris, point d'ancrage, retour à côté du médaillon", function()
+	ns.DeplacerBulle(false) -- (l'étape d'avant a cliqué sur tout, « Déplacer la bulle » compris)
+	page.Ouvrir("bulles")
+	assert(ns.BulleDeplacee() == false and ns.BulleEnDeplacement() == false, "au départ : à côté du médaillon (posée : "
+		.. tostring(ns.BulleDeplacee()) .. ", en déplacement : " .. tostring(ns.BulleEnDeplacement()) .. ")")
+	local points = {}
+	Clic(Trouver("Déplacer la bulle"))
+	assert(ns.BulleEnDeplacement() == true and GuildUpBulle.__montre, "la bulle modèle n'est pas affichée")
+	assert(Trouver("Terminer le déplacement"), "le bouton ne dit pas comment finir")
+	GuildUpBulle.SetPoint = function(_, point, relatif, pointRelatif, x, y) points[#points + 1] = { point, relatif, pointRelatif, x, y } end
+	-- la bulle ne s'efface pas toute seule pendant le déplacement
+	client.Avancer(60)
+	GuildUpBulle.__scripts.OnUpdate(GuildUpBulle, 0.1)
+	assert(GuildUpBulle.__montre, "la bulle modèle a disparu toute seule")
+	-- on la glisse : ses bords à l'écran sont lus au lâcher
+	GuildUpBulle.GetLeft = function() return 100 end
+	GuildUpBulle.GetRight = function() return 300 end
+	GuildUpBulle.GetTop = function() return 400 end
+	GuildUpBulle.GetBottom = function() return 340 end
+	db.bullesTaille = 1
+	GuildUpBulle.__scripts.OnDragStart(GuildUpBulle)
+	GuildUpBulle.__scripts.OnDragStop(GuildUpBulle)
+	assert(ns.BulleDeplacee() and Proche(db.bullesPos[1], 200) and Proche(db.bullesPos[2], 370), "position notée (ancrage au centre)")
+	local dernier = points[#points]
+	assert(dernier[1] == "CENTER" and dernier[2] == UIParent and dernier[3] == "BOTTOMLEFT" and Proche(dernier[4], 200), "ancrage au centre")
+	-- changer le point d'ancrage ne déplace pas la bulle : la position du nouveau point est notée
+	ns.PoserAncreBulle("TOPLEFT")
+	assert(db.bullesAncre == "TOPLEFT" and Proche(db.bullesPos[1], 100) and Proche(db.bullesPos[2], 400), "ancrage en haut à gauche")
+	ns.PoserAncreBulle("BOTTOMRIGHT")
+	assert(Proche(db.bullesPos[1], 300) and Proche(db.bullesPos[2], 340), "ancrage en bas à droite")
+	ns.PoserAncreBulle("n'importe quoi")
+	assert(db.bullesAncre == "BOTTOMRIGHT", "un point d'ancrage inconnu est accepté")
+	-- la taille des bulles : les décalages se comptent dans l'échelle de la bulle
+	db.bullesTaille = 2
+	ns.DeplacerBulle(true)
+	dernier = points[#points]
+	assert(dernier[1] == "BOTTOMRIGHT" and Proche(dernier[4], 150) and Proche(dernier[5], 170), "décalage à l'échelle 2")
+	db.bullesTaille = 1
+	-- un clic sur la bulle termine
+	Clic(GuildUpBulle)
+	assert(ns.BulleEnDeplacement() == false and GuildUpBulle.__montre == false, "le clic ne termine pas le déplacement")
+	assert(Trouver("Déplacer la bulle"))
+	-- une vraie bulle s'affiche là où on l'a posée, et termine un déplacement en cours
+	ns.DeplacerBulle(true)
+	assert(ns.Notifier(nil, "Titre", "Texte") == true and ns.BulleEnDeplacement() == false, "une vraie bulle pendant le déplacement")
+	dernier = points[#points]
+	assert(dernier[1] == "BOTTOMRIGHT" and Proche(dernier[4], 300), "la bulle ne s'affiche pas là où elle a été posée")
+	-- retour à côté du médaillon
+	Clic(Trouver("Remettre la bulle à côté du médaillon"))
+	assert(db.bullesPos == nil and ns.BulleDeplacee() == false, "la place n'est pas oubliée")
+	-- les trois places fixes de la 7.11.0 deviennent une position
+	UIParent.GetWidth = function() return 1600 end
+	UIParent.GetHeight = function() return 900 end
+	db.bullesPlace = "haut"
+	assert(ns.Notifier(nil, "Titre", "Texte") == true)
+	assert(db.bullesPlace == nil and db.bullesAncre == "TOP" and Proche(db.bullesPos[1], 800) and Proche(db.bullesPos[2], 790), "place de la 7.11.0")
+	db.bullesPlace = "medaillon"
+	db.bullesPos = nil
+	assert(ns.Notifier(nil, "Titre", "Texte") == true)
+	assert(db.bullesPlace == nil and db.bullesPos == nil, "« à côté du médaillon » reste à côté du médaillon")
+	GuildUpBulle.SetPoint, GuildUpBulle.GetLeft, GuildUpBulle.GetRight, GuildUpBulle.GetTop, GuildUpBulle.GetBottom = nil, nil, nil, nil, nil
+	db.bullesAncre = "CENTER"
+end)
+
 Etape("page Options : réinitialiser remet tout par défaut", function()
 	db.reperesTaille, db.accent, db.infobulles, db.souvenirsGenres = 88, { 1, 0, 0 }, { wowdex = false }, { N = false }
 	db.opaciteFenetre = 0.6
@@ -439,9 +545,9 @@ end)
 
 Etape("page Options : des réglages précis", function()
 	page.Ouvrir("plaques")
-	Clic(Trouver("Activer les bannières"))
-	assert(db.actif == false, "bannières : " .. tostring(db.actif))
-	Clic(Trouver("Activer les bannières"))
+	Clic(Trouver("Activer l'affichage en jeu"))
+	assert(db.actif == false, "affichage en jeu : " .. tostring(db.actif))
+	Clic(Trouver("Activer l'affichage en jeu"))
 	assert(db.actif == true)
 	Clic(Trouver("Dégradé"))
 	assert(db.style == "degrade", "style : " .. tostring(db.style))
@@ -453,10 +559,10 @@ Etape("page Options : des réglages précis", function()
 	Clic(Trouver("Rôle"))
 	assert(db.reperesCadre == "role")
 	Clic(Trouver("Aucun"))
-	Clic(Trouver("En combat"))
+	Clic(Trouver("Afficher en combat"))
 	assert(db.reperesCombat == false)
-	Clic(Trouver("En combat"))
-	Clic(Trouver("Aperçu (8 secondes)"))
+	Clic(Trouver("Afficher en combat"))
+	Clic(Trouver("Voir un aperçu"))
 	ns.MajReperes()
 	assert(#ReperesMontres() == 4, "le bouton Aperçu ne montre pas les faux repères")
 	client.Avancer(9)
@@ -464,10 +570,10 @@ Etape("page Options : des réglages précis", function()
 	Clic(Trouver("Afficher les souvenirs sur la carte du monde"))
 	assert(db.souvenirsCarte == false and ns.SouvenirsCarte(CARTE) == nil, "souvenirs")
 	Clic(Trouver("Afficher les souvenirs sur la carte du monde"))
-	Clic(Trouver("|cffff9933Métiers|r"))
+	Clic(Trouver("Afficher les |cffff9933métiers appris|r"))
 	assert(db.souvenirsGenres and db.souvenirsGenres.M == false, "genre de souvenirs « métiers » : " .. tostring(db.souvenirsGenres and db.souvenirsGenres.M))
 	assert(#ns.SouvenirsCarte(CARTE) == 2, "souvenirs sans les métiers : " .. #ns.SouvenirsCarte(CARTE))
-	Clic(Trouver("|cffff9933Métiers|r"))
+	Clic(Trouver("Afficher les |cffff9933métiers appris|r"))
 	assert(db.souvenirsGenres.M == nil)
 	page.Ouvrir("bulles")
 	Clic(Trouver("Demandes"))
@@ -478,9 +584,9 @@ Etape("page Options : des réglages précis", function()
 	assert(db.wowdex.alertes == false, "alerte du WoWdex")
 	Clic(Trouver("Rare en vue"))
 	page.Ouvrir("infobulles")
-	Clic(Trouver("WoWdex sur les monstres (numéro, capturé, à capturer)"))
+	Clic(Trouver("Afficher le WoWdex sur les monstres"))
 	assert(ns.InfobulleActive("wowdex") == false and ns.InfobulleActive("identite") == true, "ligne d'infobulle")
-	Clic(Trouver("WoWdex sur les monstres (numéro, capturé, à capturer)"))
+	Clic(Trouver("Afficher le WoWdex sur les monstres"))
 	assert(ns.InfobulleActive("wowdex") == true)
 	Clic(Trouver("Celui de l'habillage"))
 	assert(db.infobullesStyle == "addon")
@@ -492,7 +598,7 @@ Etape("page Options : des réglages précis", function()
 	Clic(choix)
 	Clic(Trouver("Nuit (bleu)"))
 	assert(db.habillage == "nuit" and Proche(C.ors[1], 0.60), "habillage choisi dans la page")
-	Clic(Trouver("Celle de l'habillage"))
+	Clic(Trouver("Reprendre celle de l'habillage"))
 	assert(db.accent == nil)
 	assert(GuildUpSMB.ChoisirHabillage("smb"))
 end)
@@ -519,7 +625,7 @@ Etape("page Options : sélecteur de couleur (le nouveau et l'ancien), essayer pu
 	assert(db.accent and Proche(db.accent[1], 0.2) and Proche(C.orFonce[3], 0.6), "couleur d'accent essayée")
 	recu.cancelFunc()
 	assert(Proche(db.accent[1], recu.r) and Proche(C.orFonce[1], recu.r), "annuler doit remettre la couleur d'avant")
-	Clic(Trouver("Celle de l'habillage"))
+	Clic(Trouver("Reprendre celle de l'habillage"))
 	assert(db.accent == nil and Proche(C.ors[1], 0.945), "retour à l'accent de l'habillage")
 	-- l'ancien : les fonctions se posent sur le cadre
 	ColorPickerFrame = Factice("ColorPicker")
@@ -536,11 +642,11 @@ Etape("page Options : sélecteur de couleur (le nouveau et l'ancien), essayer pu
 	ColorPickerFrame = nil
 end)
 
-Etape("bulles : durée, taille, place, son coupé, catégorie coupée", function()
+Etape("bulles : durée, taille, son coupé, catégorie coupée", function()
 	local sons = 0
 	SOUNDKIT = { TELL_MESSAGE = 1 }
 	PlaySound = function() sons = sons + 1 end
-	db.bullesDuree, db.bullesTaille, db.bullesPlace = 20, 1.5, "haut"
+	db.bullesDuree, db.bullesTaille = 20, 1.5
 	assert(ns.Notifier("demandes", "Titre", "Texte") == true, "bulle refusée")
 	assert(sons == 1, "son de la bulle : " .. sons)
 	db.bullesSon = false
@@ -550,10 +656,11 @@ Etape("bulles : durée, taille, place, son coupé, catégorie coupée", function
 	assert(ns.Notifier("demandes", "Titre", "Texte") == false, "une catégorie coupée s'affiche")
 	db.notifs = nil
 	for _, place in ipairs({ "medaillon", "hautDroite", "bas", "inconnue" }) do
-		db.bullesPlace = place
+		db.bullesPlace = place -- (places de la 7.11.0)
 		assert(ns.Notifier("absence", "Pendant ton absence", "Texte", "aucun") == true, "place " .. place)
+		assert(db.bullesPlace == nil, "l'ancien réglage doit disparaître")
 	end
-	db.bullesSon, db.bullesPlace, db.bullesDuree, db.bullesTaille = true, "medaillon", 10, 1.15
+	db.bullesSon, db.bullesPos, db.bullesAncre, db.bullesDuree, db.bullesTaille = true, nil, "CENTER", 10, 1.15
 	db.sons = false
 	ns.Son("IG_MAINMENU_OPEN")
 	assert(sons == 1, "les sons de l'interface coupés ont été joués")

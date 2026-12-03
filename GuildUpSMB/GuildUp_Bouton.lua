@@ -8,8 +8,9 @@
 -- sort, appel au Bizkit) ; halo doré qui pulse = un tirage au sort attend mon lancer de dés, ou une partie de
 -- Bizkit cherche des joueurs. Aucun message réseau.
 -- Réglages de la page Options : taille du médaillon (db.boutonTaille, une échelle), et pour les bulles leur
--- durée (db.bullesDuree), leur taille (db.bullesTaille), leur son (db.bullesSon) et leur place
--- (db.bullesPlace : à côté du médaillon, ou à un endroit fixe de l'écran).
+-- durée (db.bullesDuree), leur taille (db.bullesTaille), leur son (db.bullesSon) et leur place : à côté du
+-- médaillon, ou là où le joueur les a posées (db.bullesPos, point d'ancrage db.bullesAncre ; ns.DeplacerBulle,
+-- ns.ReplacerBulle, ns.PoserAncreBulle).
 
 local NOM_ADDON, ns = ...
 local MEDIA = "Interface\\AddOns\\" .. NOM_ADDON .. "\\media\\" -- le dossier de l'addon, quel que soit son nom
@@ -303,9 +304,31 @@ ns.BoutonVisible = function() return ns.DB() and ReglagesBouton().visible end
 
 -- Bulle à côté du médaillon (nouvelle demande, appel à l'aide, tirage…), avec un son discret.
 -- Clic sur la bulle : son action (sinon la fenêtre SMB Forever). Elle disparaît en fondu après DureeBulle() secondes.
+-- Sa place : à côté du médaillon, ou là où le joueur l'a posée (page Options, « Déplacer la bulle ») :
+-- db.bullesPos = { x, y } est la position, depuis le coin bas gauche de l'écran, de son point d'ancrage
+-- db.bullesAncre. La bulle change de taille avec son texte : le point d'ancrage est celui qui ne bouge pas.
 local function DureeBulle() return math.max(3, math.min(60, tonumber(db.bullesDuree) or 10)) end
+local function EchelleBulle() return math.max(0.6, math.min(2.5, tonumber(db.bullesTaille) or 1.15)) end
 local bulle
 local jetonBulle = 0 -- chaque nouvelle bulle annule la fermeture prévue pour la précédente
+local AncrerBulle, FinirDeplacement
+
+local ANCRES = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+	BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
+local function AncreBulle()
+	local a = db.bullesAncre
+	return ANCRES[a or ""] and a or "CENTER"
+end
+
+-- Position à l'écran (unités de UIParent) d'un point d'une bulle affichée ; nil si le jeu ne la donne pas
+local function PointBulle(b, ancre)
+	local gauche, droite, haut, bas = b:GetLeft(), b:GetRight(), b:GetTop(), b:GetBottom()
+	if not (gauche and droite and haut and bas) then return nil end
+	local x = (ancre:find("LEFT") and gauche) or (ancre:find("RIGHT") and droite) or (gauche + droite) / 2
+	local y = (ancre:find("TOP") and haut) or (ancre:find("BOTTOM") and bas) or (haut + bas) / 2
+	local e = EchelleBulle()
+	return x * e, y * e
+end
 
 local function SonDiscret()
 	if not PlaySound or not SOUNDKIT then return end
@@ -341,7 +364,26 @@ local function CreerBulle()
 	f.texte = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	f.texte:SetPoint("TOPLEFT", f.titre, "BOTTOMLEFT", 0, -4)
 	f.texte:SetJustifyH("LEFT")
+	-- petit carré sur le point d'ancrage, montré pendant le déplacement
+	f.repere = f:CreateTexture(nil, "OVERLAY")
+	f.repere:SetColorTexture(ns.UI.C.ors[1], ns.UI.C.ors[2], ns.UI.C.ors[3], 1)
+	f.repere:SetSize(8, 8)
+	f.repere:Hide()
+	f.deplacement = false -- vrai pendant que le joueur la déplace (ns.DeplacerBulle)
+	f:SetMovable(true)
+	f:SetScript("OnDragStart", function(self)
+		if self.deplacement then self:StartMoving() end
+	end)
+	f:SetScript("OnDragStop", function(self)
+		if not self.deplacement then return end
+		self:StopMovingOrSizing()
+		local x, y = PointBulle(self, AncreBulle())
+		if x then db.bullesPos = { x, y } end
+		AncrerBulle(self)
+		if ns.MajOptions then ns.MajOptions() end
+	end)
 	f:SetScript("OnClick", function(self)
+		if self.deplacement then FinirDeplacement(); return end
 		self:Hide()
 		if self.action then
 			pcall(self.action)
@@ -350,6 +392,7 @@ local function CreerBulle()
 		end
 	end)
 	f:SetScript("OnUpdate", function(self)
+		if self.deplacement then return end -- (elle reste affichée tant qu'on la déplace)
 		local reste = (self.fin or 0) - GetTime()
 		if reste <= 0 then
 			self:Hide()
@@ -374,19 +417,27 @@ local function NotifActive(categorie)
 	return not (categorie and type(db.notifs) == "table" and db.notifs[categorie] == false)
 end
 
--- Place de la bulle : à côté du médaillon, du côté de l'écran où il y a de la place, ou en haut à
--- droite de l'écran si le médaillon est caché (/smb bouton) ; ou à un endroit fixe de l'écran, choisi
--- dans la page Options (db.bullesPlace)
-local PLACES_BULLE = {
-	hautDroite = { "TOPRIGHT", -230, -40 },
-	haut = { "TOP", 0, -110 },
-	bas = { "BOTTOM", 0, 230 },
-}
-local function AncrerBulle(b)
+-- La 7.11.0 proposait trois places fixes (db.bullesPlace) : elles deviennent une position
+local function MigrerPlace()
+	local place = db.bullesPlace
+	if place == nil then return end
+	db.bullesPlace = nil
+	local l, h = UIParent:GetWidth(), UIParent:GetHeight()
+	if not (l and h and l > 0 and h > 0) then return end
+	if place == "hautDroite" then db.bullesAncre, db.bullesPos = "TOPRIGHT", { l - 230, h - 40 }
+	elseif place == "haut" then db.bullesAncre, db.bullesPos = "TOP", { l / 2, h - 110 }
+	elseif place == "bas" then db.bullesAncre, db.bullesPos = "BOTTOM", { l / 2, 230 } end
+end
+
+-- Place de la bulle : là où le joueur l'a posée ; sinon à côté du médaillon, du côté de l'écran où il y a
+-- de la place, ou en haut à droite de l'écran si le médaillon est caché (/smb bouton)
+AncrerBulle = function(b)
+	MigrerPlace()
 	b:ClearAllPoints()
-	local place = PLACES_BULLE[db.bullesPlace or ""]
-	if place then
-		b:SetPoint(place[1], UIParent, place[1], place[2], place[3])
+	local pos = db.bullesPos
+	if type(pos) == "table" and tonumber(pos[1]) and tonumber(pos[2]) then
+		local e = EchelleBulle() -- (les décalages d'un cadre se comptent dans sa propre échelle)
+		b:SetPoint(AncreBulle(), UIParent, "BOTTOMLEFT", pos[1] / e, pos[2] / e)
 	elseif bouton and bouton:IsShown() then
 		local x = bouton:GetCenter()
 		if x and x > UIParent:GetWidth() / 2 then
@@ -399,6 +450,76 @@ local function AncrerBulle(b)
 	end
 end
 
+local function DimensionnerBulle(b)
+	local largeur = math.max(b.titre:GetStringWidth(), b.texte:GetStringWidth()) + 26
+	b:SetSize(largeur, b.titre:GetStringHeight() + b.texte:GetStringHeight() + 24)
+end
+
+--------------------------------------------------------------------------------
+-- Déplacer la bulle (page Options, onglet Bulles)
+--------------------------------------------------------------------------------
+
+-- Une bulle modèle reste affichée : on la glisse à la souris, un clic dessus termine.
+local function MontrerModele()
+	if bulle.Reinit then bulle.Reinit(bulle) end
+	bulle.action = nil
+	bulle:SetScale(EchelleBulle())
+	bulle.titre:SetText("Bulle de SMB Forever")
+	bulle.texte:SetText("Glisse-moi là où tu veux voir les bulles.\nClique sur moi quand tu as fini.")
+	DimensionnerBulle(bulle)
+	AncrerBulle(bulle)
+	bulle.repere:ClearAllPoints()
+	bulle.repere:SetPoint("CENTER", bulle, AncreBulle(), 0, 0)
+	bulle.repere:Show()
+	bulle:SetAlpha(1)
+	bulle:Show()
+	bulle:Raise()
+end
+
+FinirDeplacement = function()
+	if not (bulle and bulle.deplacement) then return end
+	bulle.deplacement = false
+	bulle:StopMovingOrSizing()
+	bulle:RegisterForDrag()
+	bulle.repere:Hide()
+	bulle:Hide()
+	if ns.MajOptions then ns.MajOptions() end
+end
+
+-- ns.DeplacerBulle(oui) : entre dans le déplacement ou en sort (sans valeur : l'un puis l'autre)
+ns.DeplacerBulle = function(oui)
+	if not ns.DB() then return end
+	if oui == nil then oui = not (bulle and bulle.deplacement) end
+	if not oui then FinirDeplacement(); return end
+	bulle = bulle or CreerBulle()
+	jetonBulle = jetonBulle + 1 -- (annule la fermeture prévue d'une bulle en cours)
+	bulle.deplacement = true
+	bulle:RegisterForDrag("LeftButton")
+	MontrerModele()
+	if ns.MajOptions then ns.MajOptions() end
+end
+ns.BulleEnDeplacement = function() return (bulle and bulle.deplacement) and true or false end
+-- vrai si le joueur a posé la bulle quelque part (sinon elle suit le médaillon)
+ns.BulleDeplacee = function() return ns.DB() ~= nil and type(db.bullesPos) == "table" end
+-- remet la bulle à côté du médaillon
+ns.ReplacerBulle = function()
+	if not ns.DB() then return end
+	db.bullesPos = nil
+	if bulle and bulle.deplacement then MontrerModele() end
+end
+-- Change le point d'ancrage. La bulle posée ne bouge pas : c'est la position de son nouveau point
+-- d'ancrage qui est notée (on la montre pour ça, en déplacement).
+ns.PoserAncreBulle = function(ancre)
+	if not (ns.DB() and ANCRES[ancre or ""]) then return end
+	if type(db.bullesPos) == "table" then
+		if not (bulle and bulle.deplacement) then ns.DeplacerBulle(true) end
+		local x, y = PointBulle(bulle, ancre)
+		if x then db.bullesPos = { x, y } end
+	end
+	db.bullesAncre = ancre
+	if bulle and bulle.deplacement then MontrerModele() end
+end
+
 -- Renvoie true si la bulle est affichée (false : GuildUpSMB pas prêt ou catégorie coupée)
 ns.Notifier = function(categorie, titre, texte, son, action)
 	if not db then return false end
@@ -408,14 +529,14 @@ ns.Notifier = function(categorie, titre, texte, son, action)
 		return false
 	end
 	if not NotifActive(categorie) then return false end
+	if bulle and bulle.deplacement then FinirDeplacement() end -- (une vraie bulle arrive pendant le déplacement)
 	bulle = bulle or CreerBulle()
 	if bulle.Reinit then bulle.Reinit(bulle) end -- une bulle spéciale (GuildUp_GU) l'avait décorée
 	bulle.action = action
-	bulle:SetScale(math.max(0.6, math.min(2.5, tonumber(db.bullesTaille) or 1.15)))
+	bulle:SetScale(EchelleBulle())
 	bulle.titre:SetText(titre or "SMB Forever")
 	bulle.texte:SetText(texte or "")
-	local largeur = math.max(bulle.titre:GetStringWidth(), bulle.texte:GetStringWidth()) + 26
-	bulle:SetSize(largeur, bulle.titre:GetStringHeight() + bulle.texte:GetStringHeight() + 24)
+	DimensionnerBulle(bulle)
 	AncrerBulle(bulle)
 	bulle:SetAlpha(1)
 	local duree = DureeBulle()

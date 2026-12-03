@@ -285,10 +285,10 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 - **Options** (`/smb options`), en onglets : **Général** (pseudo, personnages, rôle, partage de position, tailles de
   la fenêtre et du médaillon, sons de l'interface, ouverture des Nouveautés après une mise à jour), **Barres de nom**
   (bannières, portraits, lueur, couleurs par rôle, style, mise en page, « ! » de quête, losange du WoWdex),
-  **Repères**, **Carte**, **Bulles** (une case par type de bulle, ne pas déranger, durée, taille, place à l'écran,
-  son, bouton « Essayer »), **Infobulles** (chaque ligne ajoutée aux infobulles du jeu se coupe à part, Alt + clic,
-  infobulles d'aide de l'addon et leur style) et **Apparence**. « Réinitialiser les réglages » remet tout par
-  défaut sans toucher aux données.
+  **Repères**, **Carte**, **Bulles** (une case par type de bulle, ne pas déranger, durée, taille, son, bouton
+  « Déplacer la bulle » pour la glisser à la souris là où tu veux, point d'ancrage, bouton « Essayer »), **Infobulles** (chaque ligne ajoutée aux infobulles du jeu se coupe à part, Alt + clic,
+  infobulles d'aide de l'addon et leur style) et **Apparence**. Chaque réglage a une infobulle qui explique ce
+  qu'il fait. « Réinitialiser les réglages » remet tout par défaut sans toucher aux données.
 - **Apparence** (`/smb habillage`) : six habillages (brun et or d'origine, nuit, forêt, braise, arcane, ardoise),
   une couleur d'accent au choix et l'opacité du fond. Le changement se voit tout de suite ; un rechargement de
   l'interface finit le travail pour les éléments déjà affichés. Un autre addon peut ajouter le sien : voir
