@@ -1921,6 +1921,8 @@ end)
 local dernierAlt = 0
 local function AltClic(lien)
 	if not (IsAltKeyDown() and not IsShiftKeyDown() and not IsControlKeyDown()) then return end
+	local db = ns.DB and ns.DB()
+	if db and db.altClic == false then return end -- (page Options, Infobulles : Alt + clic coupé)
 	if GetMouseButtonClicked and GetMouseButtonClicked() == "RightButton" then return end
 	local id = type(lien) == "string" and tonumber(lien:match("item:(%d+)"))
 	if not id then return end
@@ -1934,6 +1936,8 @@ if HandleModifiedItemClick then hooksecurefunc("HandleModifiedItemClick", AltCli
 
 -- rappel dans les infobulles d'objet du jeu
 local function LigneAltClic(bulle)
+	local db = ns.DB and ns.DB()
+	if (db and db.altClic == false) or (ns.InfobulleActive and not ns.InfobulleActive("encyclo")) then return end
 	if bulle and bulle.AddLine then
 		bulle:AddLine("Alt + clic gauche : ouvrir l'encyclopédie", 0.4, 0.75, 1)
 		bulle:Show()

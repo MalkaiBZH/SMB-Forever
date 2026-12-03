@@ -3,7 +3,7 @@
 ## Notes: Outils de guilde : bannières par rôle, demandes et artisanat, quêtes, jeux, calendrier, carte.|n|n/smb pour ouvrir la fenêtre SMB Forever
 ## Author: Miko
 ## IconTexture: Interface\AddOns\GuildUpSMB\media\gu_emote
-## Version: 7.10.3
+## Version: 7.11.0
 ## SavedVariables: GuildUpDB, GuildUpMetiersDB
 
 GuildUp_Config.lua
@@ -12,6 +12,7 @@ GuildUp_Outils.lua
 GuildUp_Reseau.lua
 GuildUp_Plaques.lua
 GuildUp_Style.lua
+GuildUp_Habillage.lua
 GuildUp_Bouton.lua
 GuildUp_Interface.lua
 GuildUp_Options.lua

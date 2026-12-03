@@ -28,6 +28,37 @@ local DEFAUT = {
 	role      = "auto",      -- aperçu : "auto", ou forcer "tank" / "heal" / "dps" / "horscombat" sur tout le monde
 	test      = false,       -- mode test : tous les joueurs comptent comme membres de la guilde
 	r = 0.10, g = 0.55, b = 1.00, a = 0.80, -- couleur et opacité du style "degrade"
+	-- (7.11.0) page Options : tout ce qui suit se règle dans ses onglets
+	sons = true,             -- sons de l'interface de l'addon (clics, ouverture des fenêtres)
+	nouveautesAuto = true,   -- la fenêtre « Nouveautés » s'ouvre seule après une mise à jour
+	altClic = true,          -- Alt + clic sur un objet : l'encyclopédie (GuildUp_Carnet.lua)
+	boutonTaille = 1,        -- échelle du médaillon (GuildUp_Bouton.lua)
+	bullesDuree = 10,        -- secondes d'affichage d'une bulle
+	bullesTaille = 1.15,     -- échelle des bulles
+	bullesSon = true,        -- son à l'arrivée d'une bulle
+	bullesPlace = "medaillon", -- "medaillon" (à côté de lui), "hautDroite", "haut", "bas"
+	infobullesAide = true,   -- infobulles d'aide sur les boutons et les réglages de la fenêtre
+	infobullesStyle = "jeu", -- "jeu" (infobulle du jeu) ou "addon" (cadre du kit, aux couleurs de l'habillage)
+	habillage = "smb",       -- habillage de l'interface (GuildUp_Habillage.lua)
+	membresCarte = true,     -- membres de la guilde sur la carte du monde (GuildUp_Carte.lua)
+	portraitsCarte = true,   -- leur portrait (sinon un point à la couleur de la classe)
+	souvenirsCarte = true,   -- souvenirs de la guilde sur la carte du monde (GuildUp_Souvenirs.lua)
+	souvenirsAge = 0,        -- jours d'ancienneté au plus (0 : tous)
+	-- repères des membres sur le tour de l'écran (GuildUp_Reperes.lua) : apparence…
+	reperesTaille = 40,      -- diamètre du portrait (pixels)
+	reperesImage = "portrait", -- "portrait" ou "classe" (icône de classe)
+	reperesCadre = "aucun",  -- anneau autour : "aucun", "classe", "role", "accent" (couleur de l'habillage)
+	reperesNom = true, reperesDistance = true, reperesFleches = true,
+	reperesTexte = 1,        -- échelle du nom et de la distance
+	reperesOpacite = 1,
+	-- … et conditions d'affichage
+	reperesQui = "tous",     -- "tous", "groupe" (mon groupe seulement), "horsGroupe"
+	reperesTouche = "toujours", -- "toujours", ou seulement en tenant "alt", "ctrl", "maj"
+	reperesCombat = true, reperesRepos = true, reperesVol = true, -- en combat, en ville (zone de repos), en vol
+	reperesDerriere = true,  -- membres hors du champ de vision
+	reperesAutreLayer = true, -- membres sur un autre layer
+	reperesDistanceMax = 0,  -- pas de repère plus loin (0 : sans limite)
+	reperesMax = 12,         -- nombre de repères au plus (les plus proches)
 }
 
 local db
@@ -48,6 +79,7 @@ end
 --------------------------------------------------------------------------------
 
 local function Son(nom)
+	if db and db.sons == false then return end -- (réglage « Sons de l'interface »)
 	local id = SOUNDKIT and SOUNDKIT[nom]
 	if id then pcall(PlaySound, id) end
 end
@@ -205,6 +237,11 @@ ns.RoleConnu = function(unit)
 end
 ns.DB = function() return db end
 ns.NomComplet = NomComplet
+-- Lignes que l'addon ajoute aux infobulles du jeu, coupées une par une dans la page Options
+-- (db.infobulles[clé] == false) : "identite", "wowdex", "demandes", "encyclo"
+ns.InfobulleActive = function(cle)
+	return not (db and type(db.infobulles) == "table" and db.infobulles[cle] == false)
+end
 
 -- Rôle affiché : aperçu forcé, sinon rôle de groupe, sinon rôle annoncé, sinon neutre
 local function Etat(unit)
@@ -288,6 +325,8 @@ ev:SetScript("OnEvent", function(self, event, arg1)
 		if not db.lueurRemise then db.lueur = true; db.lueurRemise = true end
 		-- partage de position activé de base (1.5.0) : allumé une fois pour tout le monde, chacun peut le couper
 		if not db.partageDeBase then db.partagePosition = true; db.partageDeBase = true end
+		-- habillage choisi par le joueur (GuildUp_Habillage.lua) : avant qu'une fenêtre soit créée
+		if ns.AppliquerHabillage then ns.AppliquerHabillage() end
 		self:UnregisterEvent("ADDON_LOADED")
 		-- rôles annoncés par les autres membres (canal de guilde seulement)
 		ns.Ecouter(PREFIXE, function(prefixe, msg, _, expediteur) Recevoir(prefixe, msg, expediteur) end)

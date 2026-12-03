@@ -14,6 +14,8 @@
 -- Sur la carte du monde (dessin dans GuildUp_Carte.lua, ns.SouvenirsCarte) : un anneau coloré par
 -- souvenir sur la carte de la zone où il est arrivé (jaune : niveau ; orange : métier ; violet : tirage),
 -- date et phrase du fil d'activité au survol. /smb souvenirs les cache ou les montre (db.souvenirsCarte).
+-- Page Options, onglet Carte : un genre à la fois (db.souvenirsGenres.N / .M / .T == false : caché ; les
+-- paliers de métier suivent les métiers) et seulement les plus récents (db.souvenirsAge, en jours ; 0 : tous).
 
 local NOM_ADDON, ns = ...
 
@@ -96,9 +98,15 @@ ns.SouvenirsCarte = function(carte)
 	local db = ns.DB and ns.DB()
 	local s = Souvenirs()
 	if not s or (db and db.souvenirsCarte == false) then return nil end
+	local genres = db and type(db.souvenirsGenres) == "table" and db.souvenirsGenres or nil
+	local jours = db and tonumber(db.souvenirsAge) or 0
+	local depuis = jours > 0 and (Maintenant() - jours * 86400) or nil
 	local liste = {}
 	for _, e in ipairs(s) do
-		if e.c == carte then liste[#liste + 1] = e end
+		local genre = (e.g == "P") and "M" or e.g -- (un palier de métier se règle avec les métiers)
+		if e.c == carte and not (genres and genres[genre] == false) and (not depuis or (tonumber(e.t) or 0) >= depuis) then
+			liste[#liste + 1] = e
+		end
 	end
 	return liste
 end

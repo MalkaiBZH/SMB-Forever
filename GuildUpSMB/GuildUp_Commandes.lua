@@ -20,7 +20,7 @@ local CHAPITRES = {
 	{ "Ouvrir une page", {
 		{ "", nil, "Ouvre la fenêtre SMB Forever, sur la page où tu l'avais laissée (un deuxième /smb la referme)." },
 		{ "aide", "commandes", "Cette page : toutes les commandes, ce que fait chacune et son état." },
-		{ "options", "reglages", "La page Options : affichage des bannières, bulles, carte et repères, taille de la fenêtre." },
+		{ "options", "reglages", "La page Options, en onglets : général, barres de nom, repères, carte, bulles, infobulles, apparence." },
 		{ "demandes", "dons, besoins", "La page Demandes : ce que la guilde cherche, ce que tu peux donner ou fabriquer." },
 		{ "metiers", "metier", "Le registre des métiers : qui sait fabriquer quoi, et à quel niveau de métier." },
 		{ "items", "crafts, craft", "L'Artisanat, sur l'onglet des objets que la guilde sait fabriquer." },
@@ -57,6 +57,7 @@ local CHAPITRES = {
 		{ "bouton", "barre", "Affiche ou cache le médaillon SMB Forever, le bouton rond déplaçable par lequel passent les bulles.",
 			nil, function() return ns.BoutonVisible and ns.BoutonVisible() end },
 		{ "taille", nil, "Change la taille de la fenêtre SMB Forever, de 0,7 à 1,6.", "taille 1.2" },
+		{ "habillage", "apparence, skin, theme", "Ouvre l'onglet Apparence des options : habillage, couleur d'accent, opacité du fond. Suivi d'un nom, choisit cet habillage tout de suite (/smb habillage nuit)." },
 	} },
 	{ "Affichage sur les barres de nom", {
 		{ "on", nil, "Rallume les bannières de guilde au-dessus des noms.", nil, function() return DB().actif end },

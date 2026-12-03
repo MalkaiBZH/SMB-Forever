@@ -7,6 +7,9 @@
 -- (ns.NouveautesGuilde, GuildUp_Interface.lua : appels à l'aide, demandes que je peux honorer, tirage au
 -- sort, appel au Bizkit) ; halo doré qui pulse = un tirage au sort attend mon lancer de dés, ou une partie de
 -- Bizkit cherche des joueurs. Aucun message réseau.
+-- Réglages de la page Options : taille du médaillon (db.boutonTaille, une échelle), et pour les bulles leur
+-- durée (db.bullesDuree), leur taille (db.bullesTaille), leur son (db.bullesSon) et leur place
+-- (db.bullesPlace : à côté du médaillon, ou à un endroit fixe de l'écran).
 
 local NOM_ADDON, ns = ...
 local MEDIA = "Interface\\AddOns\\" .. NOM_ADDON .. "\\media\\" -- le dossier de l'addon, quel que soit son nom
@@ -75,11 +78,19 @@ end
 
 local bouton
 
+-- échelle du médaillon (réglage de la page Options)
+local function EchelleBouton()
+	return math.max(0.5, math.min(2, tonumber(db.boutonTaille) or 1))
+end
+
+-- (r.x, r.y : en unités de l'écran ; SetPoint compte dans celles du bouton, d'où la division par l'échelle)
 local function Placer()
 	local r = ReglagesBouton()
+	local e = EchelleBouton()
+	bouton:SetScale(e)
 	bouton:ClearAllPoints()
 	if type(r.x) == "number" and type(r.y) == "number" then
-		bouton:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.x, r.y)
+		bouton:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.x / e, r.y / e)
 	else
 		bouton:SetPoint("CENTER", UIParent, "TOPRIGHT", -240, -70) -- à gauche de la mini-carte
 	end
@@ -221,7 +232,8 @@ local function CreerBouton()
 		self:StopMovingOrSizing()
 		local x, y = self:GetCenter()
 		local r = ReglagesBouton()
-		if x and y then r.x, r.y = x, y end
+		local e = EchelleBouton()
+		if x and y then r.x, r.y = x * e, y * e end
 		Placer()
 	end)
 	b:SetScript("OnClick", function(_, souris)
@@ -234,6 +246,7 @@ local function CreerBouton()
 	end)
 	b:SetScript("OnEnter", Infobulle)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	if ns.UI and ns.UI.Emettre then ns.UI.Emettre("Medaillon", b) end -- (habillages : GuildUp_Habillage.lua)
 	return b
 end
 
@@ -247,6 +260,10 @@ MajBouton = function()
 		Placer()
 	end
 	bouton:SetShown(r.visible and true or false)
+	if bouton.echelle ~= EchelleBouton() then -- (curseur « Taille du médaillon » déplacé)
+		bouton.echelle = EchelleBouton()
+		Placer()
+	end
 	local role = MonRole()
 	local c = (role and ROLES[role] and ROLES[role].couleur) or COULEUR_SANS_ROLE
 	bouton.anneauRole:SetVertexColor(c[1], c[2], c[3], 1)
@@ -285,8 +302,8 @@ ns.BoutonVisible = function() return ns.DB() and ReglagesBouton().visible end
 --------------------------------------------------------------------------------
 
 -- Bulle à côté du médaillon (nouvelle demande, appel à l'aide, tirage…), avec un son discret.
--- Clic sur la bulle : son action (sinon la fenêtre SMB Forever). Elle disparaît en fondu après DUREE_BULLE secondes.
-local DUREE_BULLE = 10
+-- Clic sur la bulle : son action (sinon la fenêtre SMB Forever). Elle disparaît en fondu après DureeBulle() secondes.
+local function DureeBulle() return math.max(3, math.min(60, tonumber(db.bullesDuree) or 10)) end
 local bulle
 local jetonBulle = 0 -- chaque nouvelle bulle annule la fermeture prévue pour la précédente
 
@@ -341,6 +358,7 @@ local function CreerBulle()
 		end
 	end)
 	f:Hide()
+	if ns.UI.Emettre then ns.UI.Emettre("Bulle", f) end -- (habillages : GuildUp_Habillage.lua)
 	return f
 end
 
@@ -357,10 +375,19 @@ local function NotifActive(categorie)
 end
 
 -- Place de la bulle : à côté du médaillon, du côté de l'écran où il y a de la place, ou en haut à
--- droite de l'écran si le médaillon est caché (/smb bouton)
+-- droite de l'écran si le médaillon est caché (/smb bouton) ; ou à un endroit fixe de l'écran, choisi
+-- dans la page Options (db.bullesPlace)
+local PLACES_BULLE = {
+	hautDroite = { "TOPRIGHT", -230, -40 },
+	haut = { "TOP", 0, -110 },
+	bas = { "BOTTOM", 0, 230 },
+}
 local function AncrerBulle(b)
 	b:ClearAllPoints()
-	if bouton and bouton:IsShown() then
+	local place = PLACES_BULLE[db.bullesPlace or ""]
+	if place then
+		b:SetPoint(place[1], UIParent, place[1], place[2], place[3])
+	elseif bouton and bouton:IsShown() then
 		local x = bouton:GetCenter()
 		if x and x > UIParent:GetWidth() / 2 then
 			b:SetPoint("RIGHT", bouton, "LEFT", -6, 0)
@@ -384,19 +411,21 @@ ns.Notifier = function(categorie, titre, texte, son, action)
 	bulle = bulle or CreerBulle()
 	if bulle.Reinit then bulle.Reinit(bulle) end -- une bulle spéciale (GuildUp_GU) l'avait décorée
 	bulle.action = action
+	bulle:SetScale(math.max(0.6, math.min(2.5, tonumber(db.bullesTaille) or 1.15)))
 	bulle.titre:SetText(titre or "SMB Forever")
 	bulle.texte:SetText(texte or "")
 	local largeur = math.max(bulle.titre:GetStringWidth(), bulle.texte:GetStringWidth()) + 26
 	bulle:SetSize(largeur, bulle.titre:GetStringHeight() + bulle.texte:GetStringHeight() + 24)
 	AncrerBulle(bulle)
 	bulle:SetAlpha(1)
-	bulle.fin = GetTime() + DUREE_BULLE
+	local duree = DureeBulle()
+	bulle.fin = GetTime() + duree
 	bulle:Show()
 	bulle:Raise()
 	-- son : un fichier de l'addon (chemin, ex. la sonnette des montées de niveau), un son du jeu
 	-- (nom SOUNDKIT), ou rien = le son discret habituel
 	local joue = false
-	if son == "aucun" then
+	if son == "aucun" or db.bullesSon == false then
 		joue = true -- bulle silencieuse (rappels, commandes déjà signalées par le message privé)
 	elseif son and son:find("[/\\]") and PlaySoundFile then
 		local ok, res = pcall(PlaySoundFile, son, "SFX")
@@ -408,7 +437,7 @@ ns.Notifier = function(categorie, titre, texte, son, action)
 	-- sécurité : fermeture garantie à la fin du délai, même si le fondu ne s'est pas fait
 	jetonBulle = jetonBulle + 1
 	local jeton = jetonBulle
-	C_Timer.After(DUREE_BULLE + 0.2, function()
+	C_Timer.After(duree + 0.2, function()
 		if bulle and jeton == jetonBulle then bulle:Hide() end
 	end)
 	return true

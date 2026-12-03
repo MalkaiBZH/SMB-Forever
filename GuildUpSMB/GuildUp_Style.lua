@@ -6,6 +6,12 @@
 -- défilante, champ de saisie, case à cocher, liste de choix, curseur, places par rôle, portrait de joueur.
 -- Les pages ne créent pas de modèle du jeu (UIPanelButtonTemplate…) : elles passent par ces fonctions,
 -- pour garder une seule apparence. Aucun message réseau.
+-- Habillage (GuildUp_Habillage.lua) : les couleurs de UI.C sont changées sur place (les tables restent les
+-- mêmes), puis UI.Reappliquer() repasse sur ce que le kit a déjà créé. Le kit retient donc, pour chaque cadre,
+-- texte ou texture, la table de couleur reçue (et non ses valeurs) : UI.Habiller, UI.Texte, UI.Teinter ;
+-- UI.SuivreEtat pour un élément dont la couleur dépend de son état (choisi, fort). UI.CADRE : textures des
+-- cadres. Infobulles d'aide (UI.Infobulle) : celles du jeu, ou un cadre du kit (réglage infobullesStyle),
+-- coupées par le réglage infobullesAide.
 
 local NOM_ADDON, ns = ...
 local MEDIA = "Interface\\AddOns\\" .. NOM_ADDON .. "\\media\\"
@@ -41,6 +47,15 @@ UI.C = {
 }
 local C = UI.C
 
+-- Ce que le kit a créé, pour le recolorer quand l'habillage change (clés faibles : rien n'est retenu en vie)
+local FAIBLE = { __mode = "k" }
+local habilles = setmetatable({}, FAIBLE) -- [cadre] = { fond, bord ou false }
+local textes = setmetatable({}, FAIBLE)   -- [texte] = couleur
+local teintes = setmetatable({}, FAIBLE)  -- [texture] = { couleur, alpha, sommet }
+local etats = setmetatable({}, FAIBLE)    -- [élément] = fonction(élément) : remet la couleur de son état
+-- textures des cadres (fond et bordure) : un habillage peut les changer (GuildUp_Habillage.lua)
+UI.CADRE = { bgFile = BLANC, edgeFile = BLANC, edgeSize = 1 }
+
 -- couleurs des rôles : pleine (place prise, bouton actif) et claire (texte)
 UI.ROLES = {
 	tank = { nom = "Tank", plein = { 0.18, 0.44, 0.7 }, clair = { 0.42, 0.65, 0.9 } },
@@ -62,9 +77,41 @@ end
 -- fond plat et bordure d'un pixel (cadre créé avec "BackdropTemplate")
 function UI.Habiller(f, fond, bord)
 	if not f.SetBackdrop then return end
-	f:SetBackdrop({ bgFile = BLANC, edgeFile = BLANC, edgeSize = 1 })
+	f:SetBackdrop(UI.CADRE)
 	f:SetBackdropColor(unpack(fond))
 	if bord then f:SetBackdropBorderColor(unpack(bord)) else f:SetBackdropBorderColor(0, 0, 0, 0) end
+	habilles[f] = { fond, bord or false, UI.CADRE }
+end
+
+-- Texture à une couleur de la palette : unie, ou image teintée (sommet = vrai) ; alpha : celui de la
+-- couleur, sinon 1
+function UI.Teinter(t, couleur, alpha, sommet)
+	local a = alpha or couleur[4] or 1
+	if sommet then t:SetVertexColor(couleur[1], couleur[2], couleur[3], a)
+	else t:SetColorTexture(couleur[1], couleur[2], couleur[3], a) end
+	teintes[t] = { couleur, alpha or false, sommet or false }
+end
+
+-- Élément dont la couleur dépend de son état : remettre(élément) est rappelée après un changement d'habillage
+function UI.SuivreEtat(element, remettre) etats[element] = remettre end
+
+-- Après un changement de palette (UI.C modifiée sur place) : recolore tout ce que le kit a créé. Ce qu'un
+-- module a coloré lui-même (SetTextColor, SetBackdropColor…) le sera à sa prochaine mise à jour, ou au
+-- rechargement de l'interface.
+function UI.Reappliquer()
+	for f, h in pairs(habilles) do
+		-- (les textures ne sont reposées que si l'habillage les a changées : UI.CADRE est alors une autre table)
+		if h[3] ~= UI.CADRE then f:SetBackdrop(UI.CADRE); h[3] = UI.CADRE end
+		f:SetBackdropColor(unpack(h[1]))
+		if h[2] then f:SetBackdropBorderColor(unpack(h[2])) else f:SetBackdropBorderColor(0, 0, 0, 0) end
+	end
+	for t, c in pairs(textes) do t:SetTextColor(unpack(c)) end
+	for t, x in pairs(teintes) do
+		local c = x[1]
+		local a = x[2] or c[4] or 1
+		if x[3] then t:SetVertexColor(c[1], c[2], c[3], a) else t:SetColorTexture(c[1], c[2], c[3], a) end
+	end
+	for e, remettre in pairs(etats) do remettre(e) end
 end
 
 function UI.Cadre(parent, fond, bord)
@@ -75,7 +122,7 @@ end
 
 function UI.Texte(parent, modele, couleur)
 	local t = parent:CreateFontString(nil, "OVERLAY", modele or "GameFontHighlight")
-	if couleur then t:SetTextColor(unpack(couleur)) end
+	if couleur then t:SetTextColor(unpack(couleur)); textes[t] = couleur end
 	t:SetJustifyH("LEFT")
 	t:SetWordWrap(false)
 	return t
@@ -84,19 +131,59 @@ end
 -- filet horizontal (séparation)
 function UI.Filet(parent, couleur)
 	local t = parent:CreateTexture(nil, "ARTWORK")
-	t:SetColorTexture(unpack(couleur or C.bord))
+	UI.Teinter(t, couleur or C.bord)
 	t:SetHeight(1)
 	return t
 end
 
-function UI.Infobulle(cadre, titre, texte)
-	cadre:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+-- Infobulle d'aide (titre, texte) : celle du jeu, ou un cadre du kit aux couleurs de l'habillage (réglage
+-- infobullesStyle = "addon") ; rien du tout si le joueur a coupé les infobulles d'aide (infobullesAide)
+local bulleAide
+local LARGEUR_AIDE = 260
+function UI.MontrerInfobulle(proprio, titre, texte)
+	local db = ns.DB and ns.DB()
+	if db and db.infobullesAide == false then return end
+	if not (db and db.infobullesStyle == "addon") then
+		GameTooltip:SetOwner(proprio, "ANCHOR_RIGHT")
 		GameTooltip:SetText(titre)
 		if texte then GameTooltip:AddLine(texte, 1, 1, 1, true) end
 		GameTooltip:Show()
-	end)
-	cadre:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return
+	end
+	if not bulleAide then
+		local f = CreateFrame("Frame", "GuildUpInfobulle", UIParent, "BackdropTemplate")
+		UI.Habiller(f, C.bandeau, C.bordFort)
+		f:SetFrameStrata("TOOLTIP")
+		f:SetClampedToScreen(true)
+		f.titre = UI.Texte(f, "GameFontNormal", C.ors)
+		f.titre:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -9)
+		f.texte = UI.Texte(f, "GameFontHighlight", C.texte)
+		f.texte:SetPoint("TOPLEFT", f.titre, "BOTTOMLEFT", 0, -5)
+		f.texte:SetWidth(LARGEUR_AIDE)
+		f.texte:SetWordWrap(true)
+		if f.texte.SetJustifyV then f.texte:SetJustifyV("TOP") end
+		bulleAide = f
+		if UI.Emettre then UI.Emettre("Infobulle", f) end
+	end
+	local f = bulleAide
+	f.titre:SetText(titre or "")
+	f.texte:SetText(texte or "")
+	local avecTexte = texte ~= nil and texte ~= ""
+	f.texte:SetShown(avecTexte)
+	local largeur = math.max(tonumber(f.titre:GetStringWidth()) or 0, avecTexte and (tonumber(f.texte:GetStringWidth()) or 0) or 0)
+	local hauteur = (tonumber(f.titre:GetStringHeight()) or 12) + (avecTexte and ((tonumber(f.texte:GetStringHeight()) or 12) + 5) or 0)
+	f:SetSize(largeur + 20, hauteur + 18)
+	f:ClearAllPoints()
+	f:SetPoint("BOTTOMLEFT", proprio, "TOPRIGHT", 0, 0) -- (comme ANCHOR_RIGHT)
+	f:Show()
+end
+function UI.CacherInfobulle()
+	GameTooltip:Hide()
+	if bulleAide then bulleAide:Hide() end
+end
+function UI.Infobulle(cadre, titre, texte)
+	cadre:SetScript("OnEnter", function(self) UI.MontrerInfobulle(self, titre, texte) end)
+	cadre:SetScript("OnLeave", UI.CacherInfobulle)
 end
 
 local function Survol(cadre, alpha)
@@ -128,7 +215,7 @@ function UI.Bouton(parent, texte, style, largeur, hauteur)
 	b.texte:SetPoint("CENTER")
 	b.texte:SetText(texte or "")
 	if style == "or" then
-		UI.Habiller(b, { C.orFonce[1], C.orFonce[2], C.orFonce[3], 1 }, { C.ors[1], C.ors[2], C.ors[3], 1 })
+		UI.Habiller(b, C.orFonce, C.ors)
 		-- texte sombre sur l'or : sans l'ombre noire de la police du jeu, qui le rendait baveux
 		b.texte:SetTextColor(0.07, 0.05, 0.02)
 		b.texte:SetShadowOffset(0, 0)
@@ -190,7 +277,7 @@ function UI.Fermer(parent, fermer, taille)
 	local tourne = true
 	for _, angle in ipairs({ 45, -45 }) do
 		local t = b:CreateTexture(nil, "ARTWORK")
-		t:SetColorTexture(C.ors[1], C.ors[2], C.ors[3], 1)
+		UI.Teinter(t, C.ors)
 		t:SetSize(taille * 0.55, 2)
 		t:SetPoint("CENTER")
 		if not (t.SetRotation and pcall(t.SetRotation, t, math.rad(angle))) then
@@ -215,7 +302,7 @@ function UI.Pastille(parent, neutre)
 	p.rond = p:CreateTexture(nil, "ARTWORK")
 	p.rond:SetTexture(ROND)
 	p.rond:SetAllPoints()
-	if neutre then p.rond:SetVertexColor(C.bord[1], C.bord[2], C.bord[3], 1) else p.rond:SetVertexColor(C.rouge[1], C.rouge[2], C.rouge[3], 1) end
+	UI.Teinter(p.rond, neutre and C.bord or C.rouge, 1, true)
 	p.n = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	p.n:SetPoint("CENTER", 0, 0)
 	if neutre then p.n:SetTextColor(unpack(C.ors)) end
@@ -246,7 +333,7 @@ end
 -- trait doré à gauche d'un élément choisi (caché au départ)
 function UI.Accent(cadre, largeur)
 	local t = cadre:CreateTexture(nil, "OVERLAY")
-	t:SetColorTexture(C.orFonce[1], C.orFonce[2], C.orFonce[3], 1)
+	UI.Teinter(t, C.orFonce)
 	t:SetWidth(largeur or 2)
 	t:SetPoint("TOPLEFT", cadre, "TOPLEFT", 0, 0)
 	t:SetPoint("BOTTOMLEFT", cadre, "BOTTOMLEFT", 0, 0)
@@ -263,9 +350,11 @@ function UI.Rangee(parent, hauteur)
 	Survol(r, 0.04)
 	r.accent = UI.Accent(r)
 	r.Fort = function(self, oui)
+		self.fort = oui and true or false
 		self:SetBackdropColor(unpack(oui and C.actif or C.carte))
 		self.accent:SetShown(oui and true or false)
 	end
+	UI.SuivreEtat(r, function(self) if self.fort then self:Fort(true) end end)
 	return r
 end
 
@@ -363,7 +452,7 @@ function UI.Onglets(parent, noms, choisir)
 		b:SetPoint("BOTTOMLEFT", o, "BOTTOMLEFT", x, 0)
 		x = x + l + 2
 		b.trait = b:CreateTexture(nil, "OVERLAY")
-		b.trait:SetColorTexture(C.orFonce[1], C.orFonce[2], C.orFonce[3], 1)
+		UI.Teinter(b.trait, C.orFonce)
 		b.trait:SetHeight(2)
 		b.trait:SetPoint("BOTTOMLEFT")
 		b.trait:SetPoint("BOTTOMRIGHT")
@@ -376,11 +465,13 @@ function UI.Onglets(parent, noms, choisir)
 	filet:SetPoint("BOTTOMLEFT")
 	filet:SetPoint("BOTTOMRIGHT")
 	o.Choisir = function(self, i)
+		self.choisi = i
 		for j, b in ipairs(self.boutons) do
 			b.trait:SetShown(j == i)
 			b.texte:SetTextColor(unpack(j == i and C.ors or C.gris))
 		end
 	end
+	UI.SuivreEtat(o, function(self) if self.choisi then self:Choisir(self.choisi) end end)
 	o.Compte = function(self, i, n)
 		local b = self.boutons[i]
 		if b then b.texte:SetText(b.nom .. ((n and n > 0) and ("  |cff6fd08c(" .. n .. ")|r") or "")) end
@@ -411,6 +502,7 @@ function UI.Puces(parent, noms, choisir)
 	end
 	p:SetWidth(math.max(1, x - 6))
 	p.Choisir = function(self, i)
+		self.choisi = i
 		for j, b in ipairs(self.boutons) do
 			local oui = (j == i)
 			b:SetBackdropColor(unpack(oui and C.actif or C.voile))
@@ -418,6 +510,7 @@ function UI.Puces(parent, noms, choisir)
 			b.texte:SetTextColor(unpack(oui and C.ors or C.texte))
 		end
 	end
+	UI.SuivreEtat(p, function(self) if self.choisi then self:Choisir(self.choisi) end end)
 	return p
 end
 
@@ -434,7 +527,7 @@ function UI.Liste(parent)
 	l:SetScrollChild(contenu)
 	l.contenu = contenu
 	local barre = l:CreateTexture(nil, "OVERLAY")
-	barre:SetColorTexture(C.orFonce[1], C.orFonce[2], C.orFonce[3], 0.55)
+	UI.Teinter(barre, C.orFonce, 0.55)
 	barre:SetWidth(3)
 	barre:Hide()
 	local function MajBarre()
@@ -581,7 +674,7 @@ function UI.Case(parent, texte, changer)
 	b.carre:SetPoint("LEFT", b, "LEFT", 0, 0)
 	b.coche = b.carre:CreateTexture(nil, "OVERLAY")
 	b.coche:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-	b.coche:SetVertexColor(C.ors[1], C.ors[2], C.ors[3], 1)
+	UI.Teinter(b.coche, C.ors, 1, true)
 	b.coche:SetPoint("CENTER")
 	b.coche:SetSize(20, 20)
 	b.texte = UI.Texte(b, "GameFontHighlight", C.texte)
@@ -684,7 +777,7 @@ function UI.Curseur(parent, largeur, min, max, pas, changer)
 	piste:SetPoint("LEFT", c, "LEFT", 0, 0)
 	piste:SetPoint("RIGHT", c, "RIGHT", 0, 0)
 	local plein = c:CreateTexture(nil, "ARTWORK")
-	plein:SetColorTexture(C.orFonce[1], C.orFonce[2], C.orFonce[3], 1)
+	UI.Teinter(plein, C.orFonce)
 	plein:SetHeight(4)
 	plein:SetPoint("LEFT", piste, "LEFT", 0, 0)
 	-- poignée : un objet texture si le client l'accepte, sinon un chemin de fichier
@@ -696,7 +789,7 @@ function UI.Curseur(parent, largeur, min, max, pas, changer)
 		poignee = c.GetThumbTexture and c:GetThumbTexture() or poignee
 		poignee:SetSize(14, 14)
 	end
-	poignee:SetVertexColor(C.ors[1], C.ors[2], C.ors[3], 1)
+	UI.Teinter(poignee, C.ors, 1, true)
 	c.valeur = UI.Texte(c, "GameFontHighlight", C.gris)
 	c.valeur:SetPoint("LEFT", c, "RIGHT", 10, 0)
 	c.Format = function(v)

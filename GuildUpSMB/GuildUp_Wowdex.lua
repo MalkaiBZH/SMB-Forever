@@ -1151,6 +1151,7 @@ end
 
 local function BulleUnite(tt)
 	if not tt or not tt.GetUnit then return end
+	if ns.InfobulleActive and not ns.InfobulleActive("wowdex") then return end -- (page Options, Infobulles)
 	local _, unite = tt:GetUnit()
 	if not unite or Secrete(unite) then return end
 	local id = Lire(unite)

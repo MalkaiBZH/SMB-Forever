@@ -1,14 +1,23 @@
 -- GuildUpSMB : page « Options » de la fenêtre GuildUpSMB, diagnostic (/smb diag), réinitialisation et
 -- commandes /smb.
--- Page Options (ns.AjouterPage("options"), kit ns.UI de GuildUp_Style.lua) : cartes « Carte et repères »
--- (taille des membres sur la carte du monde, hauteur des repères du haut et du bas, distance minimale des
--- repères : réglages personnels GuildUpDB.taillePointCarte / hautReperes / basReperes / distanceMinReperes,
--- à défaut ceux de GuildUp_Config.lua), « Affichage »
--- (bannières, portraits, repères, médaillon, taille de la fenêtre), « Moi » (pseudo, persos, partage de
--- position, mon rôle), « Notifications » (une case par type de bulle), « Debug » (seulement avec
--- /smb debug) et bouton « Réinitialiser les réglages ».
--- Fournit ns.OuvrirOptions(), ns.BasculerOptions() (ferme la fenêtre si elle est déjà sur cette page) et
--- ns.MajOptions() (rafraîchit la page si elle est affichée). Aucun message réseau ici : le pseudo et le
+-- Page Options (ns.AjouterPage("options"), kit ns.UI de GuildUp_Style.lua), en onglets depuis la 7.11.0 :
+--   Général        « Moi » (pseudo, persos, partage de position, mon rôle), fenêtre et médaillon (tailles, sons,
+--                  fenêtre « Nouveautés »)
+--   Barres de nom  bannières (barres de nom, cadre de cible, portraits, lueur, couleurs par rôle, style et
+--                  dégradé), mise en page (nom à gauche, incantation, améliorations, noms alliés), marques sur
+--                  les ennemis (« ! » de quête, losange du WoWdex)
+--   Repères        portraits au bord de l'écran : apparence, conditions d'affichage, distances et place
+--                  (GuildUp_Reperes.lua ; hauteurs et distance minimale : à défaut celles de GuildUp_Config.lua)
+--   Carte          membres sur la carte du monde (affichés ou non, portrait ou point, taille), souvenirs de
+--                  la guilde (affichés ou non, par genre, par ancienneté)
+--   Bulles         une case par type de bulle, ne pas déranger, durée, taille, place et son des bulles
+--   Infobulles     lignes ajoutées aux infobulles du jeu, Alt + clic, infobulles d'aide de l'addon
+--   Apparence      habillage (GuildUp_Habillage.lua), couleur d'accent, opacité du fond, aperçu
+--   Debug          seulement avec /smb debug
+-- et le bouton « Réinitialiser les réglages ». Tous les réglages sont dans GuildUpDB ; leurs valeurs par
+-- défaut dans DEFAUT (GuildUp.lua).
+-- Fournit ns.OuvrirOptions(onglet), ns.BasculerOptions() (ferme la fenêtre si elle est déjà sur cette page)
+-- et ns.MajOptions() (rafraîchit la page si elle est affichée). Aucun message réseau ici : le pseudo et le
 -- rôle partent par ns.PoserPseudo (GuildUp_Identite.lua, validation commune avec la fenêtre « Complète
 -- ton profil ») / ns.ChoisirRole.
 
@@ -29,6 +38,7 @@ local REGLAGES_HORS_DEFAUT = {
 	"notifs", "bouton", "barre", "interface", "annoncesGuilde", "emoteGU", "voletNotifs", "coursesCompact",
 	"afficherDebug", "tousNiveaux", "itemsClasse", "itemsNiveau", "itemsGuilde", "itemsNivMin", "itemsNivMax", "styleJeu", "rappelGroupe", "portee", "rolesPerso",
 	"taillePointCarte", "hautReperes", "basReperes", "distanceMinReperes", -- (sans valeur ici : celles de GuildUp_Config.lua)
+	"accent", "opaciteFenetre", "infobulles", "souvenirsGenres", "calmeSuitDnd", -- (7.11.0 : couleur d'accent et opacité du fond, à défaut celles de l'habillage ; lignes d'infobulles ; genres de souvenirs)
 	-- (coursesCompact : mini-liste de « Mes carnets », retirée en 3.7.0 ; gardé ici pour effacer l'ancien réglage)
 }
 
@@ -36,8 +46,15 @@ local REGLAGES_HORS_DEFAUT = {
 local function ReinitialiserReglages()
 	for _, k in ipairs(REGLAGES_HORS_DEFAUT) do db[k] = nil end
 	for k, v in pairs(DEFAUT) do db[k] = v end
+	-- (les deux réglages du WoWdex que cette page montre aussi ; ses captures sont gardées)
+	if type(db.wowdex) == "table" then db.wowdex.alertes, db.wowdex.plaques = nil, nil end
 	SurActivation()
 	if ns.EchelleInterface then ns.EchelleInterface() end -- taille de la fenêtre par défaut
+	-- ce qui ne se relit pas tout seul : habillage, médaillon, repères, carte du monde
+	if ns.AppliquerHabillage then ns.AppliquerHabillage() end
+	if ns.MajBouton then ns.MajBouton() end
+	if ns.MajReperes then ns.MajReperes() end
+	if ns.RedessinerCarte then ns.RedessinerCarte() end
 end
 
 
@@ -52,6 +69,7 @@ local function Aide()
 	Message("/smb tout seul ouvre la fenêtre SMB Forever. Commandes :")
 	print("  /smb aide — la page Aide : toutes les commandes, ce qu'elles font et leur état")
 	print("  /smb options — réglages de l'addon")
+	print("  /smb habillage [nom] — couleurs de l'interface (" .. tostring(ns.HabillageActif and ns.HabillageActif() or "smb") .. ")")
 	print("  /smb taille 1.2 — taille de la fenêtre SMB Forever (de 0.7 à 1.6)")
 	print("  /smb demandes — demandes de la guilde (ressources, artisanat)")
 	print("  /smb metiers — registre des métiers de la guilde")
@@ -354,7 +372,7 @@ local function Diag()
 		if not ok then L("carte : ERREUR " .. tostring(err)) end
 	end
 	for _, d in ipairs({ { "métiers", ns.DiagMetiers }, { "version", ns.DiagVersion }, { "quêtes", ns.DiagQuetes }, { "objectifs", ns.DiagObjectifs },
-		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus } }) do
+		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "habillage", ns.DiagHabillage }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus } }) do
 		if d[2] then
 			local ok, err = pcall(d[2], L)
 			if not ok then L(d[1] .. " : ERREUR " .. tostring(err)) end
@@ -366,82 +384,293 @@ end
 --------------------------------------------------------------------------------
 -- Page Options de la fenêtre GuildUpSMB (/smb options)
 --------------------------------------------------------------------------------
+-- Des onglets (ONGLETS), chacun fait de cartes, chacune faite de lignes décrites par une table :
+--   { genre = "case" | "cases" | "curseur" | "choix" | "puces" | "couleur" | "bouton" | "note" | "libre", texte,
+--     aide (infobulle), cle (réglage simple de GuildUpDB) ou lire() / ecrire(valeur), apres(), si() }
+-- Ligne[genre] pose les éléments de la ligne et renvoie sa hauteur. Un onglet est monté à sa première
+-- ouverture ; p.Maj recale les éléments de l'onglet affiché sur les réglages.
 
 local UI = ns.UI
 local C = UI.C
 local MARGE, ECART = 16, 12
-local HAUT_CARTE, HAUT_NOTIFS, HAUT_ECRAN = 186, 126, 86
+local HAUT_ONGLETS = 34
 
--- types de bulles du médaillon (db.notifs[cat] == false : coupées), cinq par ligne
+-- types de bulles du médaillon (db.notifs[cat] == false : coupées)
 local NOTIFS = {
 	{ "demandes", "Demandes" }, { "aide", "Aide" }, { "niveaux", "Niveaux" }, { "metiers", "Métiers" },
 	{ "evenements", "Événements" }, { "quetes", "Quêtes" }, { "tirages", "Jeux" }, { "sondages", "Sondages" },
 	{ "version", "Version" }, { "wowdex", "WoWdex" }, { "cena", "Surprise" }, -- (explosion des montées de niveau, GuildUp_Cena.lua : surprise)
 	{ "motus", "WoWTUS" }, -- (le mot du jour proposé au décollage, GuildUp_Wowtus.lua ; clé restée « motus »)
 	{ "gu", (ns.Config and ns.Config.cri) and (tostring(ns.Config.cri):upper() .. "!") or "Cri" },
+	{ "absence", "Résumé d'absence" }, -- (« Pendant ton absence », GuildUp_Journal.lua)
 }
 local MES_ROLES = { "auto", "tank", "heal", "dps" }                  -- puces « Mon rôle »
 local ROLES_DEBUG = { "auto", "tank", "heal", "dps", "horscombat" }  -- puces « Rôle affiché » (db.role)
 
-local function CreerPage(parent)
-	local p = CreateFrame("Frame", nil, parent)
-	p:SetAllPoints()
-	local largeur = (ns.TAILLE_PAGE and ns.TAILLE_PAGE[1] or 794) - 2 * MARGE
-	local demi = (largeur - ECART) / 2
-	local cases = {} -- { case, lire } : recalées par p.Maj
+-- réglage simple de GuildUpDB (absent : sa valeur par défaut)
+local function Lire(cle)
+	local v = db[cle]
+	if v == nil then v = DEFAUT[cle] end
+	return v
+end
 
-	-- après chaque changement : barres de nom, puis la page
-	local function Appliquer()
+-- Case d'un réglage rangé dans une table où « false » veut dire coupé et l'absence allumé
+-- (db.notifs.demandes, db.infobulles.wowdex, db.souvenirsGenres.N…)
+local function CaseCoupable(texte, nomTable, cle, aide, apres)
+	return { genre = "case", texte = texte, aide = aide,
+		lire = function()
+			local t = db[nomTable]
+			return not (type(t) == "table" and t[cle] == false)
+		end,
+		ecrire = function(v)
+			if type(db[nomTable]) ~= "table" then db[nomTable] = {} end
+			if v then db[nomTable][cle] = nil else db[nomTable][cle] = false end
+			if apres then apres() end
+		end }
+end
+
+-- Case d'un réglage du WoWdex (GuildUpDB.wowdex.alertes / .plaques, que sa page règle aussi)
+local function CaseWowdex(texte, cle, aide, apres)
+	return { genre = "case", texte = texte, aide = aide,
+		lire = function()
+			local w = db.wowdex
+			return not (type(w) == "table" and w[cle] == false)
+		end,
+		ecrire = function(v)
+			local w = db.wowdex
+			if type(w) ~= "table" then return end -- (le WoWdex n'a encore rien noté : rien à régler)
+			w[cle] = v and true or false
+			if apres then apres() end
+		end }
+end
+
+local function Pourcent(v) return ("%d %%"):format(math.floor(v * 100 + 0.5)) end
+local function Pixels(v) return ("%d px"):format(math.floor(v + 0.5)) end
+
+-- Sélecteur de couleur du jeu : changer(r, v, b) à chaque couleur essayée, et la couleur d'avant si on annule
+local function ChoisirCouleur(r, g, b, changer)
+	local cp = ColorPickerFrame
+	if not cp then
+		Message("sélecteur de couleur indisponible sur ce client")
+		return
+	end
+	local function Essayer() changer(cp:GetColorRGB()) end
+	local function Annuler() changer(r, g, b) end
+	if cp.SetupColorPickerAndShow then
+		cp:SetupColorPickerAndShow({ r = r, g = g, b = b, hasOpacity = false, swatchFunc = Essayer, cancelFunc = Annuler })
+	else
+		-- (ancien sélecteur : les fonctions se posent sur le cadre)
+		cp.func, cp.cancelFunc, cp.opacityFunc, cp.hasOpacity = Essayer, Annuler, nil, false
+		if cp.SetColorRGB then cp:SetColorRGB(r, g, b) end
+		cp:Hide()
+		cp:Show()
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Lignes d'une carte
+--------------------------------------------------------------------------------
+
+local Ligne = {}
+
+local function Libelle(carte, x, y, texte)
+	local t = UI.Texte(carte, "GameFontHighlight", C.texte)
+	t:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
+	t:SetText(texte)
+	return t
+end
+
+Ligne.case = function(carte, x, y, largeur, d, o)
+	local c = UI.Case(carte, d.texte, function(oui) d.ecrire(oui); o.Appliquer() end)
+	c:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
+	if d.aide then UI.Infobulle(c, d.texte, d.aide) end
+	o.Suivre(c, d, function() c:Poser(d.lire() and true or false) end)
+	return 26
+end
+
+-- plusieurs cases sur d.colonnes colonnes
+Ligne.cases = function(carte, x, y, largeur, d, o)
+	local n = d.colonnes or 2
+	local pas = largeur / n
+	for i, e in ipairs(d.cases) do
+		o.Preparer(e)
+		Ligne.case(carte, x + ((i - 1) % n) * pas, y - math.floor((i - 1) / n) * 26, pas, e, o)
+	end
+	return math.ceil(#d.cases / n) * 26
+end
+
+Ligne.curseur = function(carte, x, y, largeur, d, o)
+	local lTexte = d.libelle or 190
+	Libelle(carte, x, y - 4, d.texte)
+	local c = UI.Curseur(carte, math.max(60, largeur - lTexte - 64), d.min, d.max, d.pas, function(v) d.ecrire(v); o.Appliquer() end)
+	c:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y - 4)
+	if d.format then c.Format = d.format end
+	if d.aide then UI.Infobulle(c, d.texte, d.aide) end
+	o.Suivre(c, d, function() c:Poser(tonumber(d.lire()) or d.min) end)
+	return 30
+end
+
+-- liste de choix : d.options = { { valeur, texte }, … } ou une fonction qui la renvoie (relue à chaque Maj)
+Ligne.choix = function(carte, x, y, largeur, d, o)
+	local lTexte = d.libelle or 150
+	Libelle(carte, x, y - 7, d.texte)
+	local dynamique = type(d.options) == "function"
+	local c = UI.Choix(carte, math.min(280, largeur - lTexte), dynamique and d.options() or d.options,
+		function(v) d.ecrire(v); o.Appliquer() end)
+	c:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y)
+	if d.aide then UI.Infobulle(c, d.texte, d.aide) end
+	o.Suivre(c, d, function()
+		if dynamique then c.options = d.options() end
+		c:Poser(d.lire())
+	end)
+	return 34
+end
+
+Ligne.puces = function(carte, x, y, largeur, d, o)
+	local lTexte = d.libelle or 100
+	Libelle(carte, x, y - 6, d.texte)
+	local valeurs, noms = {}, {}
+	for i, opt in ipairs(d.options) do valeurs[i], noms[i] = opt[1], opt[2] end
+	local p = UI.Puces(carte, noms, function(i) d.ecrire(valeurs[i]); o.Appliquer() end)
+	p:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y)
+	o.Suivre(p, d, function()
+		local v, choisi = d.lire(), 1
+		for i, valeur in ipairs(valeurs) do if valeur == v then choisi = i end end
+		p:Choisir(choisi)
+	end)
+	return 34
+end
+
+-- pastille de couleur (clic : le sélecteur du jeu) ; d.lire() → r, v, b ; d.ecrire(r, v, b) ; d.defaut() facultatif
+Ligne.couleur = function(carte, x, y, largeur, d, o)
+	local lTexte = d.libelle or 190
+	Libelle(carte, x, y - 5, d.texte)
+	local b = CreateFrame("Button", nil, carte, "BackdropTemplate")
+	UI.Habiller(b, { 1, 1, 1, 1 }, C.bordFort)
+	b:SetSize(44, 22)
+	b:SetPoint("TOPLEFT", carte, "TOPLEFT", x + lTexte, y - 1)
+	b:SetScript("OnClick", function()
+		local r, g, bl = d.lire()
+		ChoisirCouleur(r, g, bl, function(nr, ng, nb)
+			if not (nr and ng and nb) then return end
+			d.ecrire(nr, ng, nb)
+			o.Appliquer()
+		end)
+	end)
+	if d.aide then UI.Infobulle(b, d.texte, d.aide) end
+	if d.defaut then
+		local retour = UI.Bouton(carte, d.texteDefaut or "Par défaut", "fantome", 130, 22)
+		retour:SetPoint("LEFT", b, "RIGHT", 8, 0)
+		retour:SetScript("OnClick", function() d.defaut(); o.Appliquer() end)
+	end
+	o.Suivre(b, d, function()
+		local r, g, bl = d.lire()
+		b:SetBackdropColor(r or 1, g or 1, bl or 1, 1)
+	end)
+	return 30
+end
+
+Ligne.bouton = function(carte, x, y, largeur, d, o)
+	local b = UI.Bouton(carte, d.texte, d.style or "fantome", d.largeur or 190, 26)
+	b:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 2)
+	b:SetScript("OnClick", function() d.clic(); o.Appliquer() end)
+	if d.aide then UI.Infobulle(b, d.texte, d.aide) end
+	return 34
+end
+
+-- texte gris sur plusieurs lignes ; d.maj() : texte recalculé à chaque Maj
+Ligne.note = function(carte, x, y, largeur, d, o)
+	local t = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
+	t:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 2)
+	t:SetWidth(largeur)
+	t:SetWordWrap(true)
+	if t.SetJustifyV then t:SetJustifyV("TOP") end
+	t:SetText(d.texte or "")
+	if d.maj then o.Suivre(t, d, function() t:SetText(d.maj() or "") end) end
+	return (d.lignes or 2) * 13 + 8
+end
+
+-- bloc fait à la main : d.creer(carte, x, y, largeur, o) renvoie sa hauteur
+Ligne.libre = function(carte, x, y, largeur, d, o) return d.creer(carte, x, y, largeur, o) end
+
+-- Une carte : son titre, puis ses lignes empilées ; renvoie la carte et sa hauteur
+local function MonterCarte(parent, largeur, def, o)
+	local carte = UI.Carte(parent, def.titre)
+	if def.compte then carte.compte:SetText(def.compte) end
+	local y = -38
+	for _, d in ipairs(def.lignes) do
+		o.Preparer(d)
+		y = y - Ligne[d.genre](carte, 14, y, largeur - 28, d, o)
+	end
+	local hauteur = -y + 10
+	carte:SetSize(largeur, hauteur)
+	return carte, hauteur
+end
+
+-- Un onglet : ses cartes sur deux colonnes (ou sur toute la largeur : large = true), dans une zone qui
+-- défile si jamais elles dépassent. Renvoie { liste, majs, hauteur }.
+local function MonterOnglet(p, def)
+	local o = { majs = {} }
+	o.Appliquer = function()
 		ToutRafraichir()
 		p.Maj()
 	end
-
-	-- case liée à un réglage : lire() → coché ou non, ecrire(oui) au clic
-	local function Case(carte, x, y, texte, lire, ecrire)
-		local c = UI.Case(carte, texte, function(oui) ecrire(oui); Appliquer() end)
-		c:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
-		cases[#cases + 1] = { c, lire }
-		return c
+	-- recaler() remet l'élément sur son réglage à chaque p.Maj ; d.si() faux : l'élément est grisé
+	o.Suivre = function(element, d, recaler)
+		o.majs[#o.majs + 1] = function()
+			recaler()
+			if d and d.si and element then element:SetAlpha(d.si() and 1 or 0.4) end
+		end
 	end
+	-- ligne d'un réglage simple (d.cle) : lecture et écriture toutes faites
+	o.Preparer = function(d)
+		if d.cle and not d.lire then
+			local cle, apres = d.cle, d.apres
+			d.lire = function() return Lire(cle) end
+			d.ecrire = function(v)
+				db[cle] = v
+				if apres then apres(v) end
+			end
+		end
+	end
+	local liste = UI.Liste(p)
+	liste:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE, -(8 + HAUT_ONGLETS + 10))
+	liste:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -MARGE + 8, MARGE)
+	local largeur = (ns.TAILLE_PAGE and ns.TAILLE_PAGE[1] or 794) - 2 * MARGE
+	local demi = (largeur - ECART) / 2
+	local yGauche, yDroite = 0, 0
+	for _, carteDef in ipairs(def.cartes(o)) do
+		if carteDef.large then
+			local y = math.max(yGauche, yDroite)
+			local carte, h = MonterCarte(liste.contenu, largeur, carteDef, o)
+			carte:SetPoint("TOPLEFT", liste.contenu, "TOPLEFT", 0, -y)
+			yGauche, yDroite = y + h + ECART, y + h + ECART
+		elseif yGauche <= yDroite then
+			local carte, h = MonterCarte(liste.contenu, demi, carteDef, o)
+			carte:SetPoint("TOPLEFT", liste.contenu, "TOPLEFT", 0, -yGauche)
+			yGauche = yGauche + h + ECART
+		else
+			local carte, h = MonterCarte(liste.contenu, demi, carteDef, o)
+			carte:SetPoint("TOPLEFT", liste.contenu, "TOPLEFT", demi + ECART, -yDroite)
+			yDroite = yDroite + h + ECART
+		end
+	end
+	return { liste = liste, majs = o.majs, hauteur = math.max(yGauche, yDroite) }
+end
 
-	-- Affichage : bannières, portraits, repères, médaillon, taille de la fenêtre
-	local affichage = UI.Carte(p, "Affichage")
-	affichage:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE, -MARGE)
-	affichage:SetSize(demi, HAUT_CARTE)
-	Case(affichage, 14, -38, "Activer les bannières",
-		function() return db.actif end, function(v) db.actif = v; SurActivation() end)
-	Case(affichage, 14, -62, "Portraits des joueurs",
-		function() return db.medaillons ~= false end, function(v) db.medaillons = v end)
-	Case(affichage, 14, -86, "Membres de ma zone sur le tour de l'écran",
-		function() return db.reperes ~= false end, function(v) db.reperes = v end)
-	Case(affichage, 14, -110, "« ! » sur les ennemis de quête",
-		function() return db.objectifsPlaques ~= false end,
-		function(v) db.objectifsPlaques = v; if ns.MajObjectifsPlaques then ns.MajObjectifsPlaques() end end)
-	Case(affichage, 14, -134, "Afficher le médaillon SMB Forever",
-		function() return ns.BoutonVisible and ns.BoutonVisible() end,
-		function(v) if ns.BasculerBouton then ns.BasculerBouton(v) end end)
-	local tTaille = UI.Texte(affichage, "GameFontHighlight", C.texte)
-	tTaille:SetPoint("TOPLEFT", affichage, "TOPLEFT", 14, -164)
-	tTaille:SetText("Taille de la fenêtre")
-	local taille = UI.Curseur(affichage, demi - 14 - 140 - 50, 0.7, 1.6, 0.05, function(v)
-		if ns.EchelleInterface then ns.EchelleInterface(v) end
-	end)
-	taille:SetPoint("LEFT", tTaille, "LEFT", 140, 0)
-	UI.Infobulle(taille, "Taille de la fenêtre", "De 0,7 à 1,6 (aussi : /smb taille 1.2).")
+--------------------------------------------------------------------------------
+-- Blocs faits à la main
+--------------------------------------------------------------------------------
 
-	-- Moi : pseudo commun à mes personnages (visible seulement au survol), persos, position, rôle
-	local moi = UI.Carte(p, "Moi")
-	moi:SetPoint("TOPLEFT", affichage, "TOPRIGHT", ECART, 0)
-	moi:SetSize(demi, HAUT_CARTE)
-	local tPseudo = UI.Texte(moi, "GameFontHighlight", C.texte)
-	tPseudo:SetPoint("TOPLEFT", moi, "TOPLEFT", 14, -46)
-	tPseudo:SetText("Pseudo")
-	local persos = UI.Bouton(moi, "Persos", "fantome", 70, 28)
-	persos:SetPoint("TOPRIGHT", moi, "TOPRIGHT", -14, -38)
+-- Moi : pseudo commun à mes personnages (visible seulement au survol), persos, position, rôle
+local function BlocMoi(carte, x, y, largeur, o)
+	Libelle(carte, x, y - 8, "Pseudo")
+	local persos = UI.Bouton(carte, "Persos", "fantome", 70, 28)
+	persos:SetPoint("TOPLEFT", carte, "TOPLEFT", x + largeur - 70, y)
 	persos:SetScript("OnClick", function(self) if ns.MenuPersos then ns.MenuPersos(self) end end)
 	UI.Infobulle(persos, "Mes personnages", "Choisir ton personnage principal parmi tes personnages.")
-	local pseudo = UI.Champ(moi, demi - 78 - 70 - 8 - 14, "Nom commun à tes persos")
-	pseudo:SetPoint("TOPLEFT", moi, "TOPLEFT", 78, -38)
+	local pseudo = UI.Champ(carte, largeur - 64 - 70 - 8, "Nom commun à tes persos")
+	pseudo:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 64, y)
 	pseudo.saisie:SetMaxLetters(ns.LETTRES_PSEUDO or 16)
 	pseudo.saisie:SetScript("OnEscapePressed", function(self) self:SetText(db.pseudo or ""); self:ClearFocus() end)
 	-- validé à la perte du focus (Entrée, clic ailleurs) par ns.PoserPseudo (GuildUp_Identite.lua, même
@@ -459,164 +688,428 @@ local function CreerPage(parent)
 		GameTooltip:Show()
 	end)
 	pseudo.saisie:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	local note = UI.Texte(moi, "GameFontHighlightSmall", C.gris)
-	note:SetPoint("TOPLEFT", moi, "TOPLEFT", 14, -74)
+	local note = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
+	note:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 36)
 	note:SetText("Visible seulement au survol de ton nom.")
-	Case(moi, 14, -92, "Partager ma position avec la guilde",
-		function() return db.partagePosition end, function(v)
+	Ligne.case(carte, x, y - 54, largeur, { texte = "Partager ma position avec la guilde",
+		lire = function() return db.partagePosition end,
+		ecrire = function(v)
 			if (db.partagePosition and true or false) ~= v and ns.BasculerPartagePosition then ns.BasculerPartagePosition() end
-		end)
-	local tRole = UI.Texte(moi, "GameFontHighlight", C.texte)
-	tRole:SetPoint("TOPLEFT", moi, "TOPLEFT", 14, -128)
-	tRole:SetText("Mon rôle")
-	local roles = UI.Puces(moi, { "Auto", "Tank", "Heal", "DPS" }, function(i)
+		end }, o)
+	Libelle(carte, x, y - 92, "Mon rôle")
+	local roles = UI.Puces(carte, { "Auto", "Tank", "Heal", "DPS" }, function(i)
 		local cle = MES_ROLES[i]
 		if RoleManuel() ~= cle then
 			if ns.ChoisirRole then ns.ChoisirRole(cle) else PoserRoleManuel(cle); Annoncer(true) end
 		end
-		Appliquer()
+		o.Appliquer()
 	end)
-	roles:SetPoint("LEFT", tRole, "LEFT", 78, 0)
-	local annonce = UI.Texte(moi, "GameFontHighlightSmall", C.gris)
-	annonce:SetPoint("TOPLEFT", moi, "TOPLEFT", 14, -158)
-
-	-- Notifications : une case par type de bulle
-	local notifs = UI.Carte(p, "Notifications")
-	notifs:SetPoint("TOPLEFT", affichage, "BOTTOMLEFT", 0, -ECART)
-	notifs:SetSize(largeur, HAUT_NOTIFS)
-	notifs.compte:SetText("bulles du médaillon")
-	local colonne = (largeur - 28) / 5
-	for i, n in ipairs(NOTIFS) do
-		local cat = n[1]
-		Case(notifs, 14 + ((i - 1) % 5) * colonne, -40 - math.floor((i - 1) / 5) * 26, n[2],
-			function() return not (type(db.notifs) == "table" and db.notifs[cat] == false) end,
-			function(v)
-				if type(db.notifs) ~= "table" then db.notifs = {} end
-				db.notifs[cat] = (not v) and false or nil
-			end)
-	end
-
-	-- mode calme : coupe toutes les bulles d'un coup, et la guilde le voit (GuildUp_Calme.lua)
-	local n = #NOTIFS
-	Case(notifs, 14 + (n % 5) * colonne, -40 - math.floor(n / 5) * 26, "Ne pas déranger",
-		function() return ns.NePasDeranger and ns.NePasDeranger() end,
-		function(v) if ns.BasculerCalme then ns.BasculerCalme(v and true or false) end end)
-	Case(notifs, 14 + ((n + 1) % 5) * colonne, -40 - math.floor((n + 1) / 5) * 26, "Suivre /dnd",
-		function() return db.calmeSuitDnd ~= false end,
-		function(v) db.calmeSuitDnd = (not v) and false or nil end)
-
-	-- Carte et repères : réglages personnels (GuildUpDB), à défaut ceux de GuildUp_Config.lua. Une
-	-- colonne par réglage, le libellé au-dessus de son curseur : { réglage, libellé, min, max, pas, valeur
-	-- de la guilde, unité, infobulle }
-	local ecran = UI.Carte(p, "Carte et repères")
-	ecran:SetPoint("TOPLEFT", notifs, "BOTTOMLEFT", 0, -ECART)
-	ecran:SetSize(largeur, HAUT_ECRAN)
-	local CFG = ns.Config or {}
-	local UNITE = (GetLocale() == "enUS" or GetLocale() == "enGB") and "yd" or "m"
-	local REGLAGES_ECRAN = {
-		{ "taillePointCarte", "Membres sur la carte", 8, 40, 1, tonumber(CFG.taillePointCarte) or 16, "px",
-			"Taille du point des membres sur la carte du monde (leur portrait est un peu plus grand). Visible à la prochaine ouverture de la carte." },
-		{ "hautReperes", "Repères du haut", 10, 200, 2, tonumber(CFG.hautReperes) or 34, "px",
-			"Distance entre le haut de l'écran et les repères des membres qui sont devant toi." },
-		{ "basReperes", "Repères du bas", 60, 400, 5, tonumber(CFG.basReperes) or 150, "px",
-			"Distance entre le bas de l'écran et les repères des membres qui sont derrière toi (au-dessus de tes barres d'action)." },
-		{ "distanceMinReperes", "Repères au-delà de", 0, 500, 10, tonumber(CFG.distanceMinReperes) or 100, UNITE,
-			"Un membre plus proche que cette distance n'a pas de repère : tu le vois déjà en jeu. 0 : toujours un repère." },
-	}
-	local curseursEcran = {}
-	local colonneEcran = (largeur - 28) / #REGLAGES_ECRAN
-	for i, reg in ipairs(REGLAGES_ECRAN) do
-		local cle, libelle, min, max, pas, guilde, unite, aide = reg[1], reg[2], reg[3], reg[4], reg[5], reg[6], reg[7], reg[8]
-		local x = 14 + (i - 1) * colonneEcran
-		local t = UI.Texte(ecran, "GameFontHighlight", C.texte)
-		t:SetPoint("TOPLEFT", ecran, "TOPLEFT", x, -36)
-		t:SetText(libelle)
-		-- (place laissée à droite : la valeur écrite par le curseur, puis l'écart avec la colonne suivante)
-		local curseur = UI.Curseur(ecran, colonneEcran - 24 - 50, min, max, pas, function(v)
-			db[cle] = v
-			if ns.MajReperes then ns.MajReperes() end
-		end)
-		curseur.Format = function(v) return ("%d %s"):format(v, unite) end
-		curseur:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -8)
-		UI.Infobulle(curseur, libelle, aide .. ("\nRéglage de la guilde : %d %s."):format(guilde, unite))
-		curseursEcran[#curseursEcran + 1] = { curseur, function() return tonumber(db[cle]) or guilde end }
-	end
-
-	-- Debug : seulement avec /smb debug (pour tester l'addon)
-	local carteDebug = UI.Carte(p, "Debug")
-	carteDebug:SetPoint("TOPLEFT", ecran, "BOTTOMLEFT", 0, -ECART)
-	carteDebug:SetSize(largeur, HAUT_NOTIFS)
-	carteDebug.compte:SetText("/smb debug pour cacher")
-	Case(carteDebug, 14, -40, "Debug (tous les joueurs = guilde)",
-		function() return db.test end, function(v) db.test = v end)
-	Case(carteDebug, 34, -66, "Me voir comme un autre membre (test seul)",
-		function() return db.testSolo end, function(v)
-			db.testSolo = v
-			if v and not db.test then Erreur("Coche aussi « Debug » pour activer le test seul") end
-		end)
-	Case(carteDebug, 34, -92, "Bannières de groupe sur tout le monde",
-		function() return db.testGroupe end, function(v)
-			db.testGroupe = v
-			if v and not db.test then Erreur("Coche aussi « Debug » pour voir les bannières de groupe") end
-		end)
-	-- forcer la bannière d'un rôle sur tout le monde (remis en Auto à chaque connexion)
-	local xDroite = demi + ECART + 14
-	local tAffiche = UI.Texte(carteDebug, "GameFontHighlight", C.texte)
-	tAffiche:SetPoint("TOPLEFT", carteDebug, "TOPLEFT", xDroite, -44)
-	tAffiche:SetText("Rôle affiché")
-	local rolesDebug = UI.Puces(carteDebug, { "Auto", "Tank", "Heal", "DPS", "Neutre" }, function(i)
-		local cle = ROLES_DEBUG[i]
-		db.role = cle
-		if cle ~= "auto" and not db.test then Erreur("Coche aussi « Debug » pour le voir sur tout le monde") end
-		Appliquer()
-	end)
-	rolesDebug:SetPoint("TOPLEFT", carteDebug, "TOPLEFT", xDroite, -64)
-	local noteDebug = UI.Texte(carteDebug, "GameFontHighlightSmall", C.gris)
-	noteDebug:SetPoint("LEFT", tAffiche, "RIGHT", 10, 0)
-	noteDebug:SetText("(remis en Auto à chaque connexion)")
-
-	-- Réinitialiser : seulement les réglages, sous la dernière carte ; avec la carte Debug, la page serait
-	-- trop haute : le bouton passe alors dans le coin bas droit de cette carte, sans sa phrase
-	local reset = UI.Bouton(p, "Réinitialiser les réglages", "fantome", 190, 26)
-	reset:SetScript("OnClick", function()
-		ReinitialiserReglages()
-		Appliquer()
-	end)
-	local phrase = UI.Texte(p, "GameFontHighlightSmall", C.gris)
-	phrase:SetPoint("RIGHT", reset, "LEFT", -12, 0)
-	phrase:SetJustifyH("RIGHT")
-	phrase:SetText("Tes demandes et ton profil sont gardés si tu réinitialises.")
-
-	p.Maj = function()
-		if not ns.DB() then return end
-		for _, c in ipairs(cases) do c[1]:Poser(c[2]()) end
-		taille:Poser(ns.EchelleInterface and ns.EchelleInterface() or 1.1)
-		for _, ce in ipairs(curseursEcran) do ce[1]:Poser(ce[2]()) end
+	roles:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 78, y - 86)
+	local annonce = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
+	annonce:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 122)
+	o.Suivre(nil, nil, function()
 		if not pseudo.saisie:HasFocus() then pseudo:Ecrire(db.pseudo or "") end
 		local manuel = RoleManuel() or "auto"
 		for i, cle in ipairs(MES_ROLES) do if cle == manuel then roles:Choisir(i) end end
 		local r = MonRole()
 		annonce:SetText("Annoncé : " .. (r and r:upper() or "inconnu (bannière neutre)")
 			.. ((r and manuel == "auto") and " (groupe ou spécialisation)" or ""))
-		local avecDebug = db.afficherDebug and true or false
-		carteDebug:SetShown(avecDebug)
-		local role = ROLES_DEBUG[1]
-		for _, cle in ipairs(ROLES_DEBUG) do if db.role == cle then role = cle end end
-		for i, cle in ipairs(ROLES_DEBUG) do if cle == role then rolesDebug:Choisir(i) end end
-		reset:ClearAllPoints()
-		if avecDebug then
-			reset:SetPoint("BOTTOMRIGHT", carteDebug, "BOTTOMRIGHT", -14, 10)
-		else
-			reset:SetPoint("TOPRIGHT", ecran, "BOTTOMRIGHT", 0, -ECART)
-		end
-		phrase:SetShown(not avecDebug)
+	end)
+	return 140
+end
+
+-- Aperçu de l'habillage : quelques éléments du kit, recolorés avec lui
+local function BlocApercu(carte, x, y, largeur, o)
+	local principal = UI.Bouton(carte, "Action", "or", 90, 24)
+	principal:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y)
+	local second = UI.Bouton(carte, "Secondaire", "fantome", 100, 24)
+	second:SetPoint("LEFT", principal, "RIGHT", 8, 0)
+	local alerte = UI.Bouton(carte, "À l'aide !", "aide", 90, 24)
+	alerte:SetPoint("LEFT", second, "RIGHT", 8, 0)
+	local puces = UI.Puces(carte, { "Tout", "Choisi", "Autre" }, function() end)
+	puces:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 34)
+	puces:Choisir(2)
+	local case = UI.Case(carte, "Une case cochée")
+	case:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 70)
+	case:Poser(true)
+	local curseur = UI.Curseur(carte, 110, 0, 10, 1)
+	curseur:SetPoint("TOPLEFT", carte, "TOPLEFT", x + 190, y - 72)
+	curseur:Poser(6)
+	local rangee = UI.Rangee(carte, 40)
+	rangee:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - 100)
+	rangee:SetWidth(largeur)
+	rangee:Fort(true)
+	local titre = UI.Texte(rangee, "GameFontNormal", C.ors)
+	titre:SetPoint("TOPLEFT", rangee, "TOPLEFT", 12, -6)
+	titre:SetText("Un élément choisi")
+	local sous = UI.Texte(rangee, "GameFontHighlightSmall", C.gris)
+	sous:SetPoint("TOPLEFT", titre, "BOTTOMLEFT", 0, -3)
+	sous:SetText("avec son texte secondaire")
+	return 146
+end
+
+-- Debug : essais de l'addon (seulement avec /smb debug)
+local function BlocDebug(carte, x, y, largeur, o)
+	local h = Ligne.case(carte, x, y, largeur, { texte = "Debug (tous les joueurs = guilde)",
+		lire = function() return db.test end, ecrire = function(v) db.test = v end }, o)
+	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Me voir comme un autre membre (test seul)",
+		lire = function() return db.testSolo end,
+		ecrire = function(v)
+			db.testSolo = v
+			if v and not db.test then Erreur("Coche aussi « Debug » pour activer le test seul") end
+		end }, o)
+	h = h + Ligne.case(carte, x + 20, y - h, largeur, { texte = "Bannières de groupe sur tout le monde",
+		lire = function() return db.testGroupe end,
+		ecrire = function(v)
+			db.testGroupe = v
+			if v and not db.test then Erreur("Coche aussi « Debug » pour voir les bannières de groupe") end
+		end }, o)
+	-- forcer la bannière d'un rôle sur tout le monde (remis en Auto à chaque connexion)
+	h = h + Ligne.puces(carte, x, y - h - 6, largeur, { texte = "Rôle affiché", libelle = 110,
+		options = { { "auto", "Auto" }, { "tank", "Tank" }, { "heal", "Heal" }, { "dps", "DPS" }, { "horscombat", "Neutre" } },
+		lire = function()
+			for _, cle in ipairs(ROLES_DEBUG) do if db.role == cle then return cle end end
+			return "auto"
+		end,
+		ecrire = function(cle)
+			db.role = cle
+			if cle ~= "auto" and not db.test then Erreur("Coche aussi « Debug » pour le voir sur tout le monde") end
+		end }, o)
+	local note = UI.Texte(carte, "GameFontHighlightSmall", C.gris)
+	note:SetPoint("TOPLEFT", carte, "TOPLEFT", x, y - h - 10)
+	note:SetText("Le rôle affiché est remis en Auto à chaque connexion.")
+	return h + 28
+end
+
+--------------------------------------------------------------------------------
+-- Onglets
+--------------------------------------------------------------------------------
+
+local function MajReperes() if ns.MajReperes then ns.MajReperes() end end
+local function MajCarteMonde() if ns.RedessinerCarte then ns.RedessinerCarte() end end
+local function MajHabillage() if ns.AppliquerHabillage then ns.AppliquerHabillage() end end
+local function ReperesActifs() return db.reperes ~= false end
+
+local ONGLETS = {}
+
+ONGLETS[1] = { id = "general", nom = "Général", cartes = function()
+	return {
+		{ titre = "Moi", lignes = { { genre = "libre", creer = BlocMoi } } },
+		{ titre = "Fenêtre et médaillon", lignes = {
+			{ genre = "case", texte = "Afficher le médaillon SMB Forever",
+				aide = "Le bouton rond déplaçable : clic pour ouvrir la fenêtre, clic droit pour le menu rapide. Les bulles s'affichent à côté de lui.",
+				lire = function() return ns.BoutonVisible and ns.BoutonVisible() end,
+				ecrire = function(v) if ns.BasculerBouton then ns.BasculerBouton(v) end end },
+			{ genre = "curseur", texte = "Taille du médaillon", cle = "boutonTaille", min = 0.6, max = 1.8, pas = 0.05,
+				apres = function() if ns.MajBouton then ns.MajBouton() end end },
+			{ genre = "curseur", texte = "Taille de la fenêtre", min = 0.7, max = 1.6, pas = 0.05,
+				aide = "De 0,7 à 1,6 (aussi : /smb taille 1.2). Elle est réduite toute seule si la fenêtre ne tient pas dans l'écran.",
+				lire = function() return ns.EchelleInterface and ns.EchelleInterface() or 1.1 end,
+				ecrire = function(v) if ns.EchelleInterface then ns.EchelleInterface(v) end end },
+			{ genre = "case", texte = "Sons de l'interface (clics, ouverture des fenêtres)", cle = "sons" },
+			{ genre = "case", texte = "Ouvrir « Nouveautés » après une mise à jour", cle = "nouveautesAuto",
+				aide = "Décochée : la fenêtre ne s'ouvre plus toute seule. /smb nouveautes la montre quand tu veux." },
+		} },
+	}
+end }
+
+ONGLETS[2] = { id = "plaques", nom = "Barres de nom", cartes = function()
+	return {
+		{ titre = "Bannières de la guilde", compte = "sur les membres de la guilde", lignes = {
+			{ genre = "case", texte = "Activer les bannières", cle = "actif", apres = SurActivation,
+				aide = "L'interrupteur général de l'affichage en jeu : bannières, repères à l'écran et partage de position." },
+			{ genre = "case", texte = "Sur les barres de nom, au-dessus des têtes", cle = "plaques" },
+			{ genre = "case", texte = "Sur le cadre de ma cible", cle = "cible" },
+			{ genre = "case", texte = "Portraits des joueurs sur les bannières", cle = "medaillons" },
+			{ genre = "case", texte = "Lueur derrière la bannière de ma cible", cle = "lueur" },
+			{ genre = "case", texte = "Barre de vie colorée selon le rôle", cle = "couleurs" },
+			{ genre = "puces", texte = "Style", cle = "style", options = { { "banniere", "Bannière" }, { "degrade", "Dégradé" } } },
+			{ genre = "couleur", texte = "Couleur du dégradé", si = function() return db.style == "degrade" end,
+				lire = function() return db.r, db.g, db.b end,
+				ecrire = function(r, g, b) db.r, db.g, db.b = r, g, b end },
+			{ genre = "curseur", texte = "Opacité du dégradé", cle = "a", min = 0.1, max = 1, pas = 0.05, format = Pourcent,
+				si = function() return db.style == "degrade" end },
+		} },
+		{ titre = "Mise en page des barres de nom", compte = "membres de la guilde", lignes = {
+			{ genre = "case", texte = "Nom à gauche, au-dessus de la barre de vie", cle = "nomGauche" },
+			{ genre = "case", texte = "Barre d'incantation au-dessus du nom", cle = "incantationHaut",
+				aide = "Décochée : /reload pour la remettre à sa place d'origine." },
+			{ genre = "case", texte = "Améliorations sous la barre de vie", cle = "aurasSous" },
+			{ genre = "case", texte = "Nom et guilde des joueurs alliés toujours affichés", cle = "nomsAllies", apres = SurActivation,
+				aide = "Affiche les barres de nom alliées en permanence ; hors guilde et hors groupe : le nom et la guilde seulement." },
+		} },
+		{ titre = "Marques sur les ennemis", lignes = {
+			{ genre = "case", texte = "« ! » sur les ennemis de quête", cle = "objectifsPlaques",
+				aide = "Jaune : pour moi ; bleu : pour un membre de mon groupe ; vert : pour les deux.",
+				apres = function() if ns.MajObjectifsPlaques then ns.MajObjectifsPlaques() end end },
+			CaseWowdex("Losange sur les rares à capturer et les monstres pistés", "plaques", nil,
+				function() if ns.MajPlaquesWowdex then ns.MajPlaquesWowdex() end end),
+		} },
+	}
+end }
+
+ONGLETS[3] = { id = "reperes", nom = "Repères", cartes = function()
+	local CFG = ns.Config or {}
+	local UNITE = (GetLocale() == "enUS" or GetLocale() == "enGB") and "yd" or "m"
+	local function Distance(v) return ("%d %s"):format(math.floor(v + 0.5), UNITE) end
+	-- (réglages sans valeur par défaut ici : celle de GuildUp_Config.lua, que chacun peut changer pour lui)
+	local function Guilde(cle, texte, min, max, pas, guilde, format, aide)
+		return { genre = "curseur", texte = texte, min = min, max = max, pas = pas, format = format, aide = aide,
+			lire = function() return tonumber(db[cle]) or guilde end,
+			ecrire = function(v) db[cle] = v; MajReperes() end }
 	end
+	return {
+		{ titre = "Portraits au bord de l'écran", compte = "membres de ma carte", lignes = {
+			{ genre = "case", texte = "Afficher les membres de ma zone sur le tour de l'écran", cle = "reperes", apres = MajReperes },
+			{ genre = "curseur", texte = "Taille des portraits", cle = "reperesTaille", min = 24, max = 96, pas = 2, format = Pixels,
+				apres = MajReperes, si = ReperesActifs },
+			{ genre = "puces", texte = "Image", cle = "reperesImage", apres = MajReperes, si = ReperesActifs,
+				options = { { "portrait", "Portrait" }, { "classe", "Icône de classe" } } },
+			{ genre = "puces", texte = "Anneau", cle = "reperesCadre", apres = MajReperes, si = ReperesActifs,
+				options = { { "aucun", "Aucun" }, { "classe", "Classe" }, { "role", "Rôle" }, { "accent", "Habillage" } } },
+			{ genre = "cases", colonnes = 2, cases = {
+				{ texte = "Nom", cle = "reperesNom", apres = MajReperes, si = ReperesActifs },
+				{ texte = "Distance", cle = "reperesDistance", apres = MajReperes, si = ReperesActifs },
+				{ texte = "Flèches hors du champ de vision", cle = "reperesFleches", apres = MajReperes, si = ReperesActifs },
+			} },
+			{ genre = "curseur", texte = "Taille du texte", cle = "reperesTexte", min = 0.7, max = 1.6, pas = 0.05, format = Pourcent,
+				apres = MajReperes, si = ReperesActifs },
+			{ genre = "curseur", texte = "Opacité", cle = "reperesOpacite", min = 0.3, max = 1, pas = 0.05, format = Pourcent,
+				apres = MajReperes, si = ReperesActifs },
+			{ genre = "bouton", texte = "Aperçu (8 secondes)", largeur = 170,
+				aide = "Montre quatre faux repères à ton image (en haut, sur les côtés, en bas) pour régler l'apparence sans attendre qu'un membre passe sur ta carte.",
+				clic = function() if ns.ApercuReperes then ns.ApercuReperes(8) end end },
+		} },
+		{ titre = "Quand les afficher", lignes = {
+			{ genre = "choix", texte = "Qui", cle = "reperesQui", apres = MajReperes, si = ReperesActifs,
+				options = { { "tous", "Tous les membres de ma carte" }, { "groupe", "Mon groupe seulement" }, { "horsGroupe", "Hors de mon groupe" } } },
+			{ genre = "choix", texte = "Touche", cle = "reperesTouche", apres = MajReperes, si = ReperesActifs,
+				aide = "Les repères peuvent ne s'afficher que tant que tu tiens une touche.",
+				options = { { "toujours", "Toujours affichés" }, { "alt", "En tenant Alt" }, { "ctrl", "En tenant Ctrl" }, { "maj", "En tenant Maj" } } },
+			{ genre = "cases", colonnes = 2, cases = {
+				{ texte = "En combat", cle = "reperesCombat", apres = MajReperes, si = ReperesActifs },
+				{ texte = "En ville (zone de repos)", cle = "reperesRepos", apres = MajReperes, si = ReperesActifs },
+				{ texte = "En vol (griffon)", cle = "reperesVol", apres = MajReperes, si = ReperesActifs },
+				{ texte = "Membres derrière moi", cle = "reperesDerriere", apres = MajReperes, si = ReperesActifs },
+				{ texte = "Membres sur un autre layer", cle = "reperesAutreLayer", apres = MajReperes, si = ReperesActifs },
+			} },
+			{ genre = "note", lignes = 2, texte = "Une case décochée cache les repères dans cette situation. Le fil d'Ariane (« Suivre sa trace ») reste toujours affiché." },
+		} },
+		{ titre = "Distances et place", lignes = {
+			Guilde("distanceMinReperes", "À partir de", 0, 500, 10, tonumber(CFG.distanceMinReperes) or 100, Distance,
+				"Un membre plus proche que cette distance n'a pas de repère : tu le vois déjà en jeu. 0 : toujours un repère."),
+			{ genre = "curseur", texte = "Jusqu'à", cle = "reperesDistanceMax", min = 0, max = 3000, pas = 50, apres = MajReperes,
+				format = function(v) return v <= 0 and "illimité" or Distance(v) end,
+				aide = "Un membre plus loin que cette distance n'a pas de repère. Tout à gauche : sans limite." },
+			{ genre = "curseur", texte = "Nombre de repères au plus", cle = "reperesMax", min = 1, max = 25, pas = 1, apres = MajReperes,
+				format = function(v) return ("%d"):format(math.floor(v + 0.5)) end,
+				aide = "Quand il y a plus de membres que ça sur ta carte, seuls les plus proches ont un repère." },
+			Guilde("hautReperes", "Repères du haut", 10, 200, 2, tonumber(CFG.hautReperes) or 34, Pixels,
+				"Distance entre le haut de l'écran et les repères des membres qui sont devant toi."),
+			Guilde("basReperes", "Repères du bas", 60, 400, 5, tonumber(CFG.basReperes) or 150, Pixels,
+				"Distance entre le bas de l'écran et les repères des membres qui sont derrière toi (au-dessus de tes barres d'action)."),
+		} },
+	}
+end }
+
+ONGLETS[4] = { id = "carte", nom = "Carte", cartes = function()
+	local CFG = ns.Config or {}
+	local function SouvenirsAffiches() return db.souvenirsCarte ~= false end
+	local function Genre(texte, cle)
+		local d = CaseCoupable(texte, "souvenirsGenres", cle, nil, MajCarteMonde)
+		d.si = SouvenirsAffiches
+		return d
+	end
+	return {
+		{ titre = "Membres de la guilde", compte = "carte du monde", lignes = {
+			{ genre = "case", texte = "Afficher les membres sur la carte du monde", cle = "membresCarte", apres = MajCarteMonde,
+				aide = "Les membres qui partagent leur position. Décochée : ils n'apparaissent plus sur ta carte (tu continues de partager la tienne, si tu l'as choisi)." },
+			{ genre = "case", texte = "Leur portrait (sinon un point de la couleur de la classe)", cle = "portraitsCarte", apres = MajCarteMonde,
+				si = function() return db.membresCarte ~= false end },
+			{ genre = "curseur", texte = "Taille", min = 8, max = 40, pas = 1, format = Pixels,
+				aide = "Taille du point des membres sur la carte du monde (leur portrait est un peu plus grand).",
+				si = function() return db.membresCarte ~= false end,
+				lire = function() return ns.TaillePointCarte and ns.TaillePointCarte() or (tonumber(CFG.taillePointCarte) or 16) end,
+				ecrire = function(v) db.taillePointCarte = v; MajCarteMonde() end },
+		} },
+		{ titre = "Souvenirs de la guilde", compte = "les grands moments, là où ils sont arrivés", lignes = {
+			{ genre = "case", texte = "Afficher les souvenirs sur la carte du monde", cle = "souvenirsCarte", apres = MajCarteMonde,
+				aide = "Un anneau de couleur à l'endroit où un membre a atteint un niveau rond, appris un métier, passé un palier ou gagné un tirage. Aussi : /smb souvenirs." },
+			{ genre = "cases", colonnes = 3, cases = {
+				Genre("|cffffd100Niveaux|r", "N"), Genre("|cffff9933Métiers|r", "M"), Genre("|cffb070ffTirages|r", "T"),
+			} },
+			{ genre = "choix", texte = "Ancienneté", cle = "souvenirsAge", apres = MajCarteMonde, si = SouvenirsAffiches,
+				options = { { 0, "Tous les souvenirs" }, { 7, "Les 7 derniers jours" }, { 30, "Les 30 derniers jours" }, { 90, "Les 90 derniers jours" } } },
+			{ genre = "note", lignes = 2, texte = "Les souvenirs cachés ne sont pas effacés : ils reviennent dès que tu recoches la case." },
+		} },
+	}
+end }
+
+ONGLETS[5] = { id = "bulles", nom = "Bulles", cartes = function()
+	local cases = {}
+	for _, n in ipairs(NOTIFS) do cases[#cases + 1] = CaseCoupable(n[2], "notifs", n[1]) end
+	cases[#cases + 1] = CaseWowdex("Rare en vue", "alertes", "L'alerte du WoWdex quand un rare que tu n'as pas capturé, ou un monstre que tu pistes, est en vue.")
+	cases[#cases + 1] = { genre = "case", texte = "Annonces de guilde",
+		aide = "Les bulles d'annonce de la guilde (montées de niveau, métiers, paliers) et le résumé d'absence. Aussi : /smb annonces.",
+		lire = function() return db.annoncesGuilde ~= false end,
+		ecrire = function(v) if v then db.annoncesGuilde = nil else db.annoncesGuilde = false end end }
+	return {
+		{ titre = "Types de bulles", compte = "bulles du médaillon", large = true, lignes = {
+			{ genre = "cases", colonnes = 5, cases = cases },
+		} },
+		{ titre = "Ne pas déranger", lignes = {
+			{ genre = "case", texte = "Ne pas déranger (coupe toutes les bulles)",
+				aide = "La guilde voit une lune devant ton nom. À la sortie du mode, un message te dit ce qui est passé. Aussi : /smb calme 30 (pour 30 minutes).",
+				lire = function() return ns.NePasDeranger and ns.NePasDeranger() end,
+				ecrire = function(v) if ns.BasculerCalme then ns.BasculerCalme(v and true or false) end end },
+			{ genre = "case", texte = "Suivre le /dnd du jeu",
+				lire = function() return db.calmeSuitDnd ~= false end,
+				ecrire = function(v) if v then db.calmeSuitDnd = nil else db.calmeSuitDnd = false end end },
+		} },
+		{ titre = "Apparence des bulles", lignes = {
+			{ genre = "curseur", texte = "Durée d'affichage", cle = "bullesDuree", min = 4, max = 30, pas = 1,
+				format = function(v) return ("%d s"):format(math.floor(v + 0.5)) end },
+			{ genre = "curseur", texte = "Taille", cle = "bullesTaille", min = 0.8, max = 1.8, pas = 0.05 },
+			{ genre = "choix", texte = "Place", cle = "bullesPlace",
+				options = { { "medaillon", "À côté du médaillon" }, { "hautDroite", "En haut à droite de l'écran" },
+					{ "haut", "En haut, au centre" }, { "bas", "En bas, au centre" } } },
+			{ genre = "case", texte = "Son à l'arrivée d'une bulle", cle = "bullesSon" },
+			{ genre = "bouton", texte = "Essayer une bulle", largeur = 170,
+				clic = function()
+					if ns.Notifier then ns.Notifier(nil, "SMB Forever", "Voici une bulle d'essai. Clic : la fermer.", nil, function() end) end
+				end },
+		} },
+	}
+end }
+
+ONGLETS[6] = { id = "infobulles", nom = "Infobulles", cartes = function()
+	return {
+		{ titre = "Dans les infobulles du jeu", compte = "ce que l'addon y ajoute", lignes = {
+			CaseCoupable("Pseudo et personnages des membres survolés", "infobulles", "identite"),
+			CaseCoupable("WoWdex sur les monstres (numéro, capturé, à capturer)", "infobulles", "wowdex"),
+			CaseCoupable("« Untel demande cet objet » sur les objets", "infobulles", "demandes"),
+			CaseCoupable("Rappel « Alt + clic : encyclopédie » sur les objets", "infobulles", "encyclo"),
+			{ genre = "case", texte = "Alt + clic sur un objet ouvre l'encyclopédie", cle = "altClic",
+				aide = "Décochée : Alt + clic ne fait plus rien, et le rappel disparaît des infobulles. /smb encyclo ouvre toujours l'encyclopédie." },
+		} },
+		{ titre = "Infobulles de l'addon", lignes = {
+			{ genre = "case", texte = "Infobulles d'aide sur les boutons et les réglages", cle = "infobullesAide" },
+			{ genre = "puces", texte = "Style", cle = "infobullesStyle", si = function() return db.infobullesAide ~= false end,
+				options = { { "jeu", "Celui du jeu" }, { "addon", "Celui de l'habillage" } } },
+			{ genre = "note", lignes = 3, texte = "Le style ne concerne que les infobulles d'aide (un titre et un texte). Celles des objets, des membres et des monstres restent les infobulles du jeu." },
+		} },
+	}
+end }
+
+ONGLETS[7] = { id = "apparence", nom = "Apparence", cartes = function()
+	return {
+		{ titre = "Habillage", lignes = {
+			{ genre = "choix", texte = "Habillage", libelle = 120,
+				options = function()
+					local t = {}
+					for _, h in ipairs(ns.Habillages and ns.Habillages() or {}) do
+						t[#t + 1] = { h.id, h.nom .. ((not h.integre) and (" |cff9c9380(" .. (h.auteur and ("par " .. h.auteur) or "autre addon") .. ")|r") or "") }
+					end
+					return t
+				end,
+				lire = function() return ns.HabillageActif and ns.HabillageActif() or "smb" end,
+				ecrire = function(v) if ns.ChoisirHabillage then ns.ChoisirHabillage(v) end end },
+			{ genre = "couleur", texte = "Couleur d'accent", libelle = 120, texteDefaut = "Celle de l'habillage",
+				aide = "La couleur des titres, des boutons et des éléments choisis. Elle remplace celle de l'habillage, quel qu'il soit.",
+				lire = function() return C.orFonce[1], C.orFonce[2], C.orFonce[3] end,
+				ecrire = function(r, g, b) db.accent = { r, g, b }; MajHabillage() end,
+				defaut = function() db.accent = nil; MajHabillage() end },
+			{ genre = "curseur", texte = "Opacité du fond", libelle = 120, min = 0.5, max = 1, pas = 0.02, format = Pourcent,
+				aide = "L'opacité du fond de la fenêtre. Elle remplace celle de l'habillage, quel qu'il soit.",
+				lire = function() return C.fond[4] end,
+				ecrire = function(v) db.opaciteFenetre = v; MajHabillage() end },
+			{ genre = "note", lignes = 3, texte = "Le changement se voit tout de suite, mais quelques éléments déjà affichés gardent leurs anciennes couleurs jusqu'au rechargement de l'interface." },
+			{ genre = "bouton", texte = "Recharger l'interface", largeur = 170,
+				clic = function()
+					local recharger = (C_UI and C_UI.Reload) or ReloadUI
+					if recharger then recharger() end
+				end },
+		} },
+		{ titre = "Aperçu", lignes = { { genre = "libre", creer = BlocApercu } } },
+		{ titre = "Habillages d'autres addons", large = true, lignes = {
+			{ genre = "note", lignes = 3,
+				maj = function()
+					local autres = {}
+					for _, h in ipairs(ns.Habillages and ns.Habillages() or {}) do
+						if not h.integre then autres[#autres + 1] = h.nom end
+					end
+					return "Un autre addon peut ajouter son habillage à la liste (couleurs, textures des cadres, retouches élément par élément) avec GuildUpSMB.AjouterHabillage : le README l'explique, avec un exemple prêt à copier dans exemples/. "
+						.. (#autres > 0 and ("Installés : " .. table.concat(autres, ", ") .. ".") or "Aucun n'est installé pour l'instant.")
+				end },
+		} },
+	}
+end }
+
+ONGLETS[8] = { id = "debug", nom = "Debug", cartes = function()
+	return {
+		{ titre = "Debug", compte = "/smb debug pour cacher", large = true, lignes = { { genre = "libre", creer = BlocDebug } } },
+	}
+end }
+
+local function CreerPage(parent)
+	local p = CreateFrame("Frame", nil, parent)
+	p:SetAllPoints()
+	local noms = {}
+	for i, def in ipairs(ONGLETS) do noms[i] = def.nom end
+	local montes = {} -- [i] = { liste, majs, hauteur } : un onglet est monté à sa première ouverture
+	local actif = 1
+	local barre
+
+	p.Maj = function()
+		if not ns.DB() then return end
+		-- l'onglet Debug : seulement avec /smb debug
+		local avecDebug = db.afficherDebug and true or false
+		barre.boutons[#ONGLETS]:SetShown(avecDebug)
+		if not avecDebug and actif == #ONGLETS then
+			p.Ouvrir(1)
+			return
+		end
+		local m = montes[actif]
+		if not m then return end
+		for _, recaler in ipairs(m.majs) do recaler() end
+		m.liste:Hauteur(m.hauteur)
+	end
+	-- p.Ouvrir(onglet) : son identifiant (« apparence », « reperes »…) ou son rang
+	p.Ouvrir = function(onglet)
+		for i, def in ipairs(ONGLETS) do
+			if def.id == onglet or i == onglet then
+				actif = i
+				if not montes[i] then montes[i] = MonterOnglet(p, def) end
+				for j, m in pairs(montes) do m.liste:SetShown(j == i) end
+				barre:Choisir(i)
+				p.Maj()
+				return
+			end
+		end
+	end
+	barre = UI.Onglets(p, noms, p.Ouvrir)
+	barre:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE, -8)
+	barre:SetPoint("TOPRIGHT", p, "TOPRIGHT", -MARGE, -8)
+	-- Réinitialiser : seulement les réglages, quel que soit l'onglet
+	local reset = UI.Bouton(p, "Réinitialiser les réglages", "fantome", 190, 24)
+	reset:SetPoint("TOPRIGHT", p, "TOPRIGHT", -MARGE, -12)
+	reset:SetScript("OnClick", function()
+		ReinitialiserReglages()
+		ToutRafraichir()
+		p.Maj()
+	end)
+	UI.Infobulle(reset, "Réinitialiser les réglages", "Remet tous les réglages de cette page par défaut. Tes demandes, ton profil et tes données sont gardés.")
 	page = p
+	p.Ouvrir(1)
 	return p
 end
 if ns.AjouterPage then ns.AjouterPage("options", CreerPage) end
 
-ns.OuvrirOptions = function() if ns.OuvrirInterface then ns.OuvrirInterface("options") end end
+-- ns.OuvrirOptions(onglet) : onglet = "general", "plaques", "reperes", "carte", "bulles", "infobulles", "apparence"
+ns.OuvrirOptions = function(onglet)
+	if not ns.OuvrirInterface then return end
+	if onglet then ns.OuvrirInterface("options", onglet) else ns.OuvrirInterface("options") end
+end
 -- (menu de la fenêtre GuildUpSMB, menu rapide du médaillon, /smb options) : ferme la fenêtre si elle
 -- est déjà sur la page Options
 ns.BasculerOptions = function()
@@ -663,6 +1156,24 @@ SlashCmdList.GUILDUP = function(msg)
 		return
 	elseif cmd == "sos" then
 		if ns.DemanderAide then ns.DemanderAide() end
+		return
+	elseif cmd == "habillage" or cmd == "apparence" or cmd == "skin" or cmd == "theme" or cmd == "thème" then
+		-- sans rien : l'onglet Apparence ; avec un nom (identifiant ou début du nom affiché) : cet habillage
+		if reste == "" then ns.OuvrirOptions("apparence"); return end
+		local liste, trouve = ns.Habillages and ns.Habillages() or {}, nil
+		for _, h in ipairs(liste) do
+			if h.id:lower() == reste then trouve = h end
+		end
+		for _, h in ipairs(liste) do
+			if not trouve and ns.Simplifier(h.nom):find(ns.Simplifier(reste), 1, true) == 1 then trouve = h end
+		end
+		if trouve and ns.ChoisirHabillage and ns.ChoisirHabillage(trouve.id) then
+			Message("habillage : " .. trouve.nom .. " (/reload pour que tout suive)")
+		else
+			local noms = {}
+			for _, h in ipairs(liste) do noms[#noms + 1] = h.id end
+			Message("habillages : " .. table.concat(noms, ", ") .. " (ex. /smb habillage nuit)")
+		end
 		return
 	elseif cmd == "wowdex" or cmd == "dex" or cmd == "bestiaire" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("wowdex") end

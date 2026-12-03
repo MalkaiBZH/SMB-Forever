@@ -54,7 +54,21 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   rôle, version `ns.VersionMembre` si fournie, métiers, distance `ns.DistanceMembre` de `GuildUp_Interface.lua`, note) ;
   liste virtuelle (seules les rangées visibles existent). `ns.MajMembres()` la rafraîchit. Vue « À suivre » (inactifs,
   sans l'addon, versions en retard) ; seul envoi : le chuchotement « Rappeler » (pas de message d'addon).
-- `GuildUp_Options.lua` : fenêtre d'options, `/smb diag`, réinitialisation, commandes `/smb`.
+- `GuildUp_Habillage.lua` (chargé juste après `GuildUp_Style.lua`, 7.11.0) : **habillages** du kit (palette, couleurs
+  des rôles, textures des cadres) et **interface publique** pour les autres addons : la table globale `GuildUpSMB`
+  (`AjouterHabillage`, `SurElement`, `SurHabillage`… ; c'est la seule globale que l'addon expose, la garder
+  compatible : `GuildUpSMB.API` monte si elle casse). `ns.AppliquerHabillage()` écrit la palette **sur place** dans
+  `UI.C` (les modules gardent leurs références : ne jamais remplacer une table de `UI.C`), puis `UI.Reappliquer()`
+  recolore ce que le kit a créé (registres à clés faibles de `UI.Habiller`, `UI.Texte`, `UI.Teinter`,
+  `UI.SuivreEtat`). Une couleur posée à la main par un module (`SetTextColor(unpack(C.ors))`) ne suit qu'à sa
+  prochaine mise à jour ou au `/reload` : préférer `UI.Texte(parent, modèle, couleur)` et `UI.Teinter`.
+  Exemple d'addon d'habillage dans `exemples/GuildUpSMB_Glace/` (chargé par l'essai `outils/essais/options.lua`).
+- `GuildUp_Options.lua` : page Options en **onglets** (Général, Barres de nom, Repères, Carte, Bulles, Infobulles,
+  Apparence, Debug), `/smb diag`, réinitialisation, commandes `/smb`. Un réglage = une ligne décrite par une table
+  (`genre`, `texte`, `cle` ou `lire` / `ecrire`, `apres`, `si`) dans la carte de son onglet : **tout nouvel
+  interrupteur d'un module y trouve sa case**, avec sa valeur par défaut dans `DEFAUT` (`GuildUp.lua`) ou, s'il n'en a
+  pas, son nom dans `REGLAGES_HORS_DEFAUT` pour que « Réinitialiser » le remette. Piège de Lua : `(not v) and false or
+  nil` vaut toujours `nil` ; pour un réglage « coupé = false, sinon absent », écrire un `if`.
 - Les fichiers découpés accèdent à `GuildUpDB` par un mandataire `db` (même nom qu'avant) et reprennent les fonctions partagées en tête de fichier (`local Message = ns.Coeur.Message`).
 - Pages de la fenêtre GuildUpSMB (chacune enregistrée par son module avec `ns.AjouterPage`), **un menu par fonction**,
   dans cet ordre (4.0.0) : Accueil (`GuildUp_Interface.lua`), Demandes (`GuildUp_Demandes.lua`), Artisanat

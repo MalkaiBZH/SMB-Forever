@@ -703,6 +703,7 @@ local function CreerFenetre()
 		if ns.ProfilComplet and not ns.ProfilComplet() and ns.OuvrirProfil then ns.OuvrirProfil() end
 	end)
 	f:Hide()
+	if UI.Emettre then UI.Emettre("Fenetre", f) end -- (habillages : GuildUp_Habillage.lua)
 	return f
 end
 

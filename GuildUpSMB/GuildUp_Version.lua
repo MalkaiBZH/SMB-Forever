@@ -135,8 +135,17 @@ end
 
 local NOM_PUBLIC = (ns.Config and ns.Config.nomPublic) or "SMB Forever" -- GuildUp_Config.lua
 -- De la plus récente à la plus ancienne
-local ORDRE = { "7.10.3", "7.10.2", "7.10.1", "7.10.0", "7.9.1", "7.9.0", "7.8.0", "7.7.4", "7.7.3", "7.7.2", "7.7.1", "7.7.0", "7.6.3", "7.6.2", "7.6.1", "7.6.0", "7.5.1", "7.5.0", "7.4.0", "7.3.0", "7.2.0", "7.1.1", "7.1.0", "7.0.0", "6.0.0", "5.5.0", "5.4.0", "5.3.1", "5.3.0", "5.2.0", "5.1.1", "5.1.0", "5.0.0", "4.3.2", "4.3.1", "4.3.0", "4.2.0", "4.1.0", "4.0.6", "4.0.5", "4.0.4", "4.0.3", "4.0.2", "4.0.1", "4.0.0", "3.14.2", "3.14.1", "3.14.0", "3.13.1", "3.13.0", "3.12.0", "3.11.0", "3.10.0", "3.9.0", "3.8.1", "3.8.0", "3.7.0", "3.6.0","3.5.2", "3.5.1", "3.5.0", "3.4.1", "3.4.0", "3.3.0", "3.2.1", "3.2.0", "3.1.2", "3.1.1", "3.1.0", "3.0.0", "2.15.0", "2.14.2", "2.14.1", "2.14.0", "2.13.1", "2.13.0", "2.12.0", "2.11.0", "2.10.0", "2.9.0", "2.8.0", "2.7.0", "2.6.2", "2.6.1", "2.6.0", "2.5.1", "2.5.0", "2.4.1", "2.4.0", "2.3.1", "2.3.0", "2.2.0", "2.1.1", "2.1.0", "2.0.1", "2.0.0", "1.6.0", "1.5.1", "1.5.0", "1.4.0", "1.3.0" }
+local ORDRE = { "7.11.0", "7.10.3", "7.10.2", "7.10.1", "7.10.0", "7.9.1", "7.9.0", "7.8.0", "7.7.4", "7.7.3", "7.7.2", "7.7.1", "7.7.0", "7.6.3", "7.6.2", "7.6.1", "7.6.0", "7.5.1", "7.5.0", "7.4.0", "7.3.0", "7.2.0", "7.1.1", "7.1.0", "7.0.0", "6.0.0", "5.5.0", "5.4.0", "5.3.1", "5.3.0", "5.2.0", "5.1.1", "5.1.0", "5.0.0", "4.3.2", "4.3.1", "4.3.0", "4.2.0", "4.1.0", "4.0.6", "4.0.5", "4.0.4", "4.0.3", "4.0.2", "4.0.1", "4.0.0", "3.14.2", "3.14.1", "3.14.0", "3.13.1", "3.13.0", "3.12.0", "3.11.0", "3.10.0", "3.9.0", "3.8.1", "3.8.0", "3.7.0", "3.6.0","3.5.2", "3.5.1", "3.5.0", "3.4.1", "3.4.0", "3.3.0", "3.2.1", "3.2.0", "3.1.2", "3.1.1", "3.1.0", "3.0.0", "2.15.0", "2.14.2", "2.14.1", "2.14.0", "2.13.1", "2.13.0", "2.12.0", "2.11.0", "2.10.0", "2.9.0", "2.8.0", "2.7.0", "2.6.2", "2.6.1", "2.6.0", "2.5.1", "2.5.0", "2.4.1", "2.4.0", "2.3.1", "2.3.0", "2.2.0", "2.1.1", "2.1.0", "2.0.1", "2.0.0", "1.6.0", "1.5.1", "1.5.0", "1.4.0", "1.3.0" }
 local NOTES = {
+	["7.11.0"] = {
+		"La page |cffffd100Options|r est refaite, en onglets : Général, Barres de nom, Repères, Carte, Bulles, Infobulles, Apparence. Tout ce qui ne se réglait qu'avec une commande |cffffd100/smb|r, ou pas du tout, y a maintenant sa case.",
+		"|cffffd100Repères|r (les portraits des membres au bord de l'écran) : taille, portrait ou icône de classe, anneau à la couleur de la classe ou du rôle, nom, distance, flèches, taille du texte, opacité. Un bouton |cffffd100Aperçu|r montre le résultat sans attendre qu'un membre passe sur ta carte.",
+		"Tu choisis aussi |cffffd100quand|r les repères s'affichent : en combat ou non, en ville, en vol, seulement en tenant Alt, Ctrl ou Maj, seulement ton groupe ou seulement les autres, membres derrière toi, membres sur un autre layer, distance maximale et nombre de repères.",
+		"|cffffd100Carte du monde|r : tu peux cacher les membres ou leur portrait, et cacher les |cffffd100souvenirs|r de la guilde, en entier, par genre (niveaux, métiers, tirages) ou au-delà d'une certaine ancienneté. Rien n'est effacé.",
+		"|cffffd100Apparence|r : six habillages (brun et or, nuit, forêt, braise, arcane, ardoise), une couleur d'accent au choix et l'opacité du fond. Aussi : |cffffd100/smb habillage|r.",
+		"|cffffd100Bulles|r : durée, taille, place à l'écran et son. |cffffd100Infobulles|r : chaque ligne que l'addon ajoute aux infobulles du jeu se coupe à part, comme l'Alt + clic sur un objet. Les sons de l'interface, la taille du médaillon et l'ouverture des Nouveautés après une mise à jour se règlent aussi.",
+		"Pour les bricoleurs : un autre addon peut maintenant |cffffd100rhabiller|r SMB Forever (couleurs, textures des cadres, retouches bouton par bouton). Le README l'explique et un exemple prêt à copier est fourni.",
+	},
 	["7.10.3"] = {
 		"Une |cffffd100demande retirée revenait|r au bout de quelques jours, ou dès qu'un membre absent au moment du retrait se reconnectait et la prenait. Corrigé : une demande honorée ou retirée est maintenant définitive, plus rien ne la rouvre, et celui qui revient d'une absence apprend enfin ce qui a été retiré pendant ce temps.",
 	},
@@ -731,7 +740,8 @@ local function VerifierNouveautes()
 	if db.versionVue ~= MA_VERSION then
 		local avant = db.versionVue
 		db.versionVue = MA_VERSION
-		if NOTES[MA_VERSION] and (not avant or Comparer(avant, MA_VERSION) < 0) then MontrerNouveautes(MA_VERSION) end
+		-- (réglage « Ouvrir Nouveautés après une mise à jour » de la page Options)
+		if db.nouveautesAuto ~= false and NOTES[MA_VERSION] and (not avant or Comparer(avant, MA_VERSION) < 0) then MontrerNouveautes(MA_VERSION) end
 	end
 end
 

@@ -15,7 +15,9 @@
 -- classe, cerclé de blanc et de noir (image media\point.tga de l'addon). Taille du point : réglage
 -- personnel GuildUpDB.taillePointCarte (page Options, curseur « Membres sur la carte »), sinon celle de
 -- GuildUp_Config.lua (taillePointCarte) ; médaillon 1,6 fois plus grand (taillePortraitCarte dans
--- GuildUp_Config.lua pour une autre proportion, portraitsCarte = false pour garder les points). Les
+-- GuildUp_Config.lua pour une autre proportion, portraitsCarte = false pour garder les points ; chacun peut
+-- aussi garder les points, ou cacher les membres, dans la page Options : GuildUpDB.portraitsCarte et
+-- GuildUpDB.membresCarte). Les
 -- repères déjà créés sont redimensionnés au prochain dessin de la carte. Nom, rôle et âge de la position au
 -- survol. Les membres superposés : la position la plus récente au-dessus. Les positions sont converties
 -- pour s'afficher aussi sur la carte du continent.
@@ -260,7 +262,8 @@ end
 -- Médaillon si le portrait du membre est connu, sinon point ; textures touchées seulement quand
 -- l'apparence, l'image ou la couleur changent (la carte est redessinée souvent)
 local function PoserApparence(e, p)
-	local chemin = PORTRAITS and p.portrait or nil
+	local db = DB()
+	local chemin = PORTRAITS and not (db and db.portraitsCarte == false) and p.portrait or nil
 	local r, g, b = CouleurClasse(p.classe)
 	local redimensionne = Dimensionner(e)
 	if e.pose and not redimensionne and chemin == e.chemin and r == e.r and g == e.g and b == e.b then return end
@@ -835,11 +838,13 @@ MajCarte = function()
 
 	-- membres visibles sur cette carte, du plus ancien au plus récent (le plus récent dessiné au-dessus)
 	local maintenant = GetTime()
+	local db = DB()
+	local montrer = not (db and db.membresCarte == false) -- (réglage « Membres sur la carte du monde »)
 	wipe(visibles)
 	for cle, p in pairs(positions) do
 		if maintenant - p.vu > DUREE_VIE then
 			positions[cle] = nil
-		elseif not p.instance then
+		elseif montrer and not p.instance then
 			local x, y = PositionSurCarte(p, carte)
 			if x then
 				p.cle = cle

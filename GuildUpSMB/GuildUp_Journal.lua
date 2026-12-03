@@ -459,7 +459,7 @@ local function BulleAbsence()
 	if ns.PageInterface and ns.PageInterface() == "activite" then return end
 	local liste = Nouveautes()
 	if #liste == 0 then return end
-	ns.Notifier(nil, "Pendant ton absence", Resume(liste) .. ". Clic : le fil d'activité.", "aucun",
+	ns.Notifier("absence", "Pendant ton absence", Resume(liste) .. ". Clic : le fil d'activité.", "aucun",
 		function() if ns.OuvrirInterface then ns.OuvrirInterface("activite") end end)
 end
 

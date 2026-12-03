@@ -79,6 +79,8 @@ local function Factice(genre, parent)
 		elseif k == "GetTop" then f = function() return 500 end
 		elseif k == "GetBottom" then f = function() return 66 end
 		elseif k == "GetParent" then f = function(self) return self.__parent end
+		elseif k == "GetName" then f = function(self) return self.__nom end -- (nil pour un cadre sans nom, comme le jeu)
+		elseif k == "GetChildren" or k == "GetRegions" then f = function() end -- (une suite de cadres en jeu : ici aucun)
 		elseif k == "SetPoint" then f = function(self, point, a, b, c, d)
 			assert(type(point) == "string", "SetPoint : point " .. tostring(point))
 			for _, x in ipairs({ a, b, c, d }) do assert(type(x) ~= "boolean", "SetPoint : booléen") end
@@ -97,7 +99,7 @@ end
 CreateFrame = function(genre, nom, parent, modele)
 	local f = Factice(genre, parent)
 	cadres[#cadres + 1] = f
-	if nom then _G[nom] = f end
+	if nom then _G[nom] = f; f.__nom = nom end
 	return f
 end
 UIParent = Factice("Frame")

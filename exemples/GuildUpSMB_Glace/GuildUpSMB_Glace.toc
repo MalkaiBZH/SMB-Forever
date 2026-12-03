@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: SMB Forever - habillage Glace (exemple)
+## Notes: Exemple d'habillage pour SMB Forever. À copier dans Interface\AddOns, puis à choisir dans /smb options, onglet Apparence.
+## Author: Miko
+## Version: 1.0.0
+## Dependencies: GuildUpSMB
+
+Glace.lua

@@ -80,6 +80,11 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   droite, en bas quand ils sont derrière, avec une flèche. Clic : chuchoter ; clic droit : menu
   (chuchoter, inviter dans le groupe, suivre sa trace, voir dans la page Guilde). Seulement les membres qui
   partagent leur position et ont un portrait, et à plus de 100 m (réglable dans les options, 0 pour toujours). `/smb reperes` pour couper.
+  **Réglages** (Options > Repères) : taille des portraits, portrait ou icône de classe (les membres sans portrait
+  ont alors un repère aussi), anneau à la couleur de la classe, du rôle ou de l'habillage, nom, distance, flèches,
+  taille du texte, opacité, avec un bouton « Aperçu ». **Conditions d'affichage** : en combat, en ville, en vol,
+  seulement en tenant Alt, Ctrl ou Maj, tout le monde / mon groupe / hors de mon groupe, membres derrière moi,
+  membres sur un autre layer, distance maximale, nombre de repères au plus.
   **Fil d'Ariane** : « Suivre sa trace » guide vers l'étape suivante du chemin pris par le membre ces 10 dernières
   minutes (repère doré en forme d'empreintes, trace en pointillés sur la carte du monde), jusqu'à le rejoindre.
   Clic sur le repère doré : arrêter.
@@ -127,7 +132,8 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 - **Carte de la guilde** : position des membres sur la carte du monde (partage activé par défaut,
   désactivable dans les options ou le menu rapide du médaillon). Chaque membre y apparaît avec son médaillon
   (son portrait), entouré d'un anneau à la couleur de sa classe ; un point de couleur s'il n'a pas de portrait.
-  Quand plusieurs membres se chevauchent, la position la plus récente est au-dessus.
+  Quand plusieurs membres se chevauchent, la position la plus récente est au-dessus. Options > Carte : cacher les
+  membres sur ta carte, remplacer les portraits par des points, changer leur taille.
 - **Quêtes** : les quêtes que d'autres membres font aussi, avec « Inviter » (les membres en ligne qui ont la
   quête et ne sont pas encore avec toi ; seul, l'invitation crée le groupe), « Déjà groupés » quand ils sont tous
   dans ton groupe, « Hors ligne » quand personne n'est connecté ; « (groupe) » marque ceux qui y sont.
@@ -252,7 +258,9 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 - **Carte des souvenirs** : les grands moments de chaque membre (niveau 10, 20… et niveau maximum, nouveau métier,
   palier de métier, tirage gagné) sont épinglés sur la carte du monde, à l'endroit où ils sont arrivés : un anneau
   jaune (niveau), orange (métier) ou violet (tirage), avec qui, quoi et quand au survol. Gardés sans limite de durée (400 au plus) et échangés à la
-  connexion. Seulement pour les membres qui partagent leur position, hors instance. `/smb souvenirs` pour les cacher.
+  connexion. Seulement pour les membres qui partagent leur position, hors instance. `/smb souvenirs` pour les cacher ;
+  Options > Carte permet aussi de les cacher par genre (niveaux, métiers, tirages) ou au-delà de 7, 30 ou 90 jours,
+  sans rien effacer.
 - **Activité** (`/smb activite`) : le fil d'activité de la guilde sur 30 jours (montées de niveau, métiers, demandes
   honorées, tirages gagnés). À la connexion, une bulle « Pendant ton absence » résume ce qui a été manqué : un membre
   connecté renvoie les nouveautés à celui qui revient. À côté, le podium des 7 derniers jours (niveaux gagnés, demandes
@@ -264,7 +272,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 - **Aide** (`/smb aide`) : toutes les commandes de l'addon rangées par chapitre, avec ce que fait chacune, ses autres
   écritures et son état (activé ou désactivé) pour les interrupteurs. Case de recherche, et clic sur une ligne pour
   lancer la commande (sauf celles qui attendent une valeur et `/smb reset`, à taper à la main).
-- **Ne pas déranger** (`/smb calme`, ou la case dans Options > Notifications) : coupe toutes les bulles de l'addon
+- **Ne pas déranger** (`/smb calme`, ou la case dans Options > Bulles) : coupe toutes les bulles de l'addon
   quand on veut être tranquille ; `/smb calme 30` pour trente minutes seulement. À la sortie, un message dit ce qui a
   été coupé (« 5 bulles : 2 demandes, 1 quête… ») ; rien n'est rejoué. Les autres membres voient une lune devant le
   nom dans la page Guilde et une ligne dans l'infobulle. Le mode suit aussi le `/dnd` du jeu (désactivable).
@@ -274,6 +282,17 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   S'inscrire / Peut-être / Se désinscrire (ou Accepter / Refuser pour une invitation), sans ouvrir le calendrier
   du jeu. Boutons « Créer un événement de guilde » et « Ouvrir le calendrier ». Une bulle prévient d'un nouvel
   événement de guilde ; un clic ouvre la page. Les deux prochains événements sont aussi rappelés sur l'accueil.
+- **Options** (`/smb options`), en onglets : **Général** (pseudo, personnages, rôle, partage de position, tailles de
+  la fenêtre et du médaillon, sons de l'interface, ouverture des Nouveautés après une mise à jour), **Barres de nom**
+  (bannières, portraits, lueur, couleurs par rôle, style, mise en page, « ! » de quête, losange du WoWdex),
+  **Repères**, **Carte**, **Bulles** (une case par type de bulle, ne pas déranger, durée, taille, place à l'écran,
+  son, bouton « Essayer »), **Infobulles** (chaque ligne ajoutée aux infobulles du jeu se coupe à part, Alt + clic,
+  infobulles d'aide de l'addon et leur style) et **Apparence**. « Réinitialiser les réglages » remet tout par
+  défaut sans toucher aux données.
+- **Apparence** (`/smb habillage`) : six habillages (brun et or d'origine, nuit, forêt, braise, arcane, ardoise),
+  une couleur d'accent au choix et l'opacité du fond. Le changement se voit tout de suite ; un rechargement de
+  l'interface finit le travail pour les éléments déjà affichés. Un autre addon peut ajouter le sien : voir
+  « Habillages » plus bas.
 - **Identité** : un pseudo commun à tous ses personnages et son personnage principal. Partout où l'addon
   affiche un membre (listes, bulles, infobulles, HUD), il apparaît sous la forme **Pseudo (Prénom)** s'il a choisi
   un pseudo (le prénom est la première partie de son nom en jeu) ; sinon sous son nom en jeu.
@@ -289,7 +308,8 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 | Commande | Effet |
 |---|---|
 | `/smb` | Fenêtre GuildUpSMB |
-| `/smb options` | Page Options (pseudo, rôle, notifications, taille de la fenêtre, taille des membres sur la carte, hauteur et distance minimale des repères…) |
+| `/smb options` | Page Options, en onglets : général, barres de nom, repères, carte, bulles, infobulles, apparence |
+| `/smb habillage [nom]` | Onglet Apparence des options ; avec un nom, choisit cet habillage (`/smb habillage nuit` ; aussi `apparence`, `skin`, `theme`) |
 | `/smb taille 1.2` | Taille de la fenêtre GuildUpSMB (de 0.7 à 1.6, 1.1 par défaut) |
 | `/smb demandes` | Demandes de la guilde (ressources, artisanat) |
 | `/smb metiers` | Artisanat : registre des métiers |
@@ -327,6 +347,48 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 | `/smb reset` | Réglages par défaut |
 
 `/guildup` fonctionne comme `/smb`.
+
+## Habillages : changer l'apparence depuis un autre addon
+
+SMB Forever expose une seule table globale, `GuildUpSMB`, pour qu'un autre addon ajoute un **habillage** à la
+liste de l'onglet Apparence. Un exemple complet et commenté est fourni : `exemples/GuildUpSMB_Glace/` (à copier
+dans `Interface\AddOns`, puis `/smb habillage glace`).
+
+Le `.toc` de ton addon doit contenir `## Dependencies: GuildUpSMB` (il est alors chargé après lui). Ensuite :
+
+```lua
+if not (GuildUpSMB and GuildUpSMB.AjouterHabillage) then return end
+
+local ok, raison = GuildUpSMB.AjouterHabillage("glace", {
+	nom = "Glace", auteur = "Moi",
+	-- couleurs { rouge, vert, bleu } entre 0 et 1 (plus l'opacité pour les fonds) ; ce qui manque reste d'origine
+	couleurs = {
+		fond = { 0.045, 0.070, 0.095, 0.97 }, carte = { 0.070, 0.105, 0.140, 1 },
+		ors = { 0.64, 0.93, 1 }, orFonce = { 0.30, 0.74, 0.90 },
+	},
+	roles = { tank = { plein = { 0.16, 0.42, 0.78 }, clair = { 0.50, 0.74, 1 } } },
+	cadre = { fond = nil, bord = nil, epaisseur = 1, marge = nil, mosaique = nil }, -- textures des cadres
+	elements = { Carte = function(carte) --[[ retoucher chaque carte créée ]] end },
+	appliquer = function(kit, couleurs) end, -- à chaque application de l'habillage
+})
+```
+
+- **Couleurs** : `fond`, `bandeau`, `menu`, `carte`, `champ`, `voile`, `actif`, `bord`, `bordMoyen`, `bordFort`,
+  `ors` (accent clair : titres, texte des boutons), `orFonce` (accent plein : bouton principal, traits), `texte`,
+  `gris`, `rouge`, `vert`, `aide`, `fondAide`, `bordAide`. Une couleur inconnue est ignorée ; une couleur fausse
+  fait refuser l'habillage (`AjouterHabillage` renvoie `nil` et la raison).
+- **Retouches** (`elements`) : une fonction par genre d'élément, appelée à chaque élément créé tant que l'habillage
+  est en vigueur, avec l'élément puis les arguments de sa création. Genres : `Cadre`, `Bouton`, `BoutonAlerte`,
+  `Fermer`, `Pastille`, `Carte`, `Rangee`, `Portrait`, `Places`, `Onglets`, `Puces`, `Liste`, `Champ`, `Case`,
+  `Choix`, `Curseur`, et `Fenetre`, `Bulle`, `Medaillon`, `Infobulle`. Les éléments créés avant le choix de
+  l'habillage ne sont pas retouchés : un `/reload` (bouton « Recharger l'interface ») s'en charge.
+- **Autres fonctions** : `GuildUpSMB.Habillages()` (liste), `GuildUpSMB.Habillage()` (celui en vigueur),
+  `GuildUpSMB.ChoisirHabillage(id)`, `GuildUpSMB.Couleurs()` (copie de la palette),
+  `GuildUpSMB.SurHabillage(fonction(id, couleurs))`, `GuildUpSMB.SurElement(genre, fonction(element, …))` (quel que
+  soit l'habillage), `GuildUpSMB.Reappliquer()`, `GuildUpSMB.UI` (le kit d'interface), `GuildUpSMB.Version()`,
+  `GuildUpSMB.API` (numéro de cette interface : 1).
+- Tes fonctions sont appelées sous `pcall` : une erreur chez toi ne casse pas SMB Forever. La couleur d'accent et
+  l'opacité du fond choisies par le joueur passent toujours avant celles de l'habillage.
 
 ## Données enregistrées
 

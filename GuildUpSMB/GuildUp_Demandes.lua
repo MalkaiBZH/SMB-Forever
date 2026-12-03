@@ -992,6 +992,7 @@ end
 
 local function LignesDemande(tooltip, objet)
 	if not objet or not tooltip or not tooltip.AddLine then return end
+	if ns.InfobulleActive and not ns.InfobulleActive("demandes") then return end -- (page Options, Infobulles)
 	local qui = {}
 	for _, d in pairs(Guilde() or {}) do
 		if d.objet == objet and EnCours(d) and DansLaGuilde(d.auteur) then

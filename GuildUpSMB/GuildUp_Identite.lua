@@ -206,6 +206,7 @@ end
 
 local function BulleUnite(tt)
 	if tt ~= GameTooltip then return end
+	if ns.InfobulleActive and not ns.InfobulleActive("identite") then return end -- (page Options, Infobulles)
 	local ok, _, unite = pcall(tt.GetUnit, tt)
 	if not ok or not unite or not UnitIsPlayer(unite) then return end
 	local okN, nom, famille = pcall(UnitFullName, unite)
