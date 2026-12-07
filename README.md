@@ -249,7 +249,9 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
     fige et reprend au vol suivant du même jour. À droite, deux classements : celui **du jour** (points, temps
     et nombre de lignes de chacun) et celui **de la semaine**, qui additionne les points de chaque jour joué
     depuis lundi et repart à zéro le lundi suivant. Les totaux de la semaine circulent dans la guilde, donc le
-    classement se remplit même pour les jours où on n'était pas connecté. Les 1 318 mots viennent des noms français du jeu. La bulle du décollage se coupe avec la case
+    classement se remplit même pour les jours où on n'était pas connecté. Un seul mot par jour, même sur deux
+    PC : chaque ligne jouée est gardée par les membres connectés, qui la rendent à ton personnage quand il se
+    connecte ailleurs. Les 1 318 mots viennent des noms français du jeu. La bulle du décollage se coupe avec la case
     « WoWTUS » des notifications.
 - **Sondage** (`/smb sondage`, ou « Sondage » dans le menu rapide du médaillon) : une question, 2 à 5 choix, 1 à
   10 minutes pour voter. Les membres connectés qui ont l'addon reçoivent une bulle et votent d'un clic ; résultats en

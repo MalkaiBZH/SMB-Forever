@@ -2,7 +2,8 @@
 -- Charge le kit d'interface, la liste de mots et GuildUp_Wowtus.lua, puis déroule un scénario : mot du jour
 -- identique pour tout le monde, grille fermée au sol, bulle au décollage, saisie, couleurs d'une proposition
 -- (lettres en double comprises), victoire et points, message envoyé à la guilde, score reçu d'un membre,
--- classement, chrono qui ne tourne qu'en vol, grille figée à l'atterrissage, et remise à zéro le lendemain.
+-- classement, chrono qui ne tourne qu'en vol, grille figée à l'atterrissage, remise à zéro le lendemain, et
+-- partie jouée sur un autre PC reprise (message G) au lieu d'offrir une deuxième grille.
 -- Usage, depuis la racine du dépôt :  lua outils/essais/wowtus.lua GuildUpSMB   (code de sortie 1 si un essai rate)
 local client = dofile((arg[0]:gsub("[^/\\]*$", "")) .. "faux_client.lua")
 local ns, db, cadres = client.ns, client.db, client.cadres
@@ -317,6 +318,58 @@ Etape("les scores trop vieux sont oubliés dès qu'on touche à l'historique", f
 	ecouteur("GuildUpMot", ("H~%s~%s"):format(ns.Base36(lundi), ns.Base36(30)), "GUILD", "Autre-Forever")
 	assert(coffre.histo["Ancien-Forever"] == nil, "un score de 30 jours traîne encore")
 	assert(coffre.histo["Autre-Forever"], "le score neuf n'a pas été gardé")
+end)
+
+Etape("une partie jouée sur un autre PC revient : pas de deuxième grille", function()
+	local Base36 = ns.Base36
+	local p = db.motus.partie
+	local jour = math.floor(ns.Maintenant() / 86400)
+	assert(p.jour == jour and #p.lignes == 0 and not p.fini, "la partie du jour devrait être neuve")
+	local faux = p.mot:sub(1, 1) .. ("Z"):rep(#p.mot - 1)
+	if faux == p.mot then faux = p.mot:sub(1, 1) .. ("B"):rep(#p.mot - 1) end
+	-- des lignes qui ne collent pas au mot du jour sont refusées
+	ecouteur("GuildUpMot", ("G~Miko-Forever~%s~%s~%s"):format(Base36(jour), Base36(10), "ABC"), "GUILD", "Ronan-Forever")
+	assert(#db.motus.partie.lignes == 0, "des lignes fausses ont été reprises")
+	-- d'un autre jour aussi
+	ecouteur("GuildUpMot", ("G~Miko-Forever~%s~%s~%s"):format(Base36(jour - 1), Base36(10), faux), "GUILD", "Ronan-Forever")
+	assert(#db.motus.partie.lignes == 0, "une partie d'hier a été reprise")
+	-- ma partie d'aujourd'hui, jouée ailleurs et renvoyée par le relais : deux lignes, puis le mot
+	local avant = #envoyes
+	ecouteur("GuildUpMot", ("G~Miko-Forever~%s~%s~%s,%s"):format(Base36(jour), Base36(40), faux, faux),
+		"GUILD", "Ronan-Forever")
+	p = db.motus.partie
+	assert(#p.lignes == 2 and not p.fini, "la partie en cours n'a pas été reprise : " .. #p.lignes .. " ligne(s)")
+	assert(p.secondes >= 40, "le chrono de l'autre PC est perdu : " .. p.secondes)
+	ecouteur("GuildUpMot", ("G~Miko-Forever~%s~%s~%s,%s,%s"):format(Base36(jour), Base36(50), faux, faux, p.mot),
+		"GUILD", "Ronan-Forever")
+	assert(p.fini == true and p.gagne == true and #p.lignes == 3, "la victoire de l'autre PC n'a pas été reprise")
+	local attendu = 100 + (180 - 50) + 25 * 3 + 20 * (#p.mot - 5)
+	assert(p.points == attendu, ("points %s, attendu %d"):format(tostring(p.points), attendu))
+	assert(db.motus.guilde["Miko-Forever"].p == attendu, "mon score repris n'est pas au classement")
+	onglet.Maj()
+	assert(onglet.clavier.__montre == false, "le clavier s'affiche encore : on pourrait rejouer")
+	-- une partie plus courte qui arrive ensuite ne défait rien
+	ecouteur("GuildUpMot", ("G~Miko-Forever~%s~%s~%s"):format(Base36(jour), Base36(5), faux), "GUILD", "Ronan-Forever")
+	assert(#p.lignes == 3 and p.gagne, "une partie plus courte a écrasé la mienne")
+	assert(#envoyes == avant, "la reprise a fait partir des messages")
+end)
+
+Etape("la partie d'un camarade est gardée et lui est rendue à sa connexion", function()
+	local Base36 = ns.Base36
+	local jour = math.floor(ns.Maintenant() / 86400)
+	local mot = db.motus.partie.mot
+	ecouteur("GuildUpMot", ("G~Ronan-Forever~%s~%s~%s"):format(Base36(jour), Base36(20), mot), "GUILD", "Ronan-Forever")
+	assert(db.motus.parties["Ronan-Forever"], "la partie du camarade n'est pas gardée")
+	local avant = #envoyes
+	ecouteur("GuildUpMot", "Q", "GUILD", "Ronan-Forever")
+	local sienne, mienne
+	for i = avant + 1, #envoyes do
+		if envoyes[i]:find("^G~Ronan%-Forever~") then sienne = envoyes[i] end
+		if envoyes[i]:find("^G~Miko%-Forever~") then mienne = envoyes[i] end
+	end
+	assert(sienne, "le relais ne rend pas sa partie au camarade")
+	assert(mienne, "ma partie n'est pas annoncée sur un « Q »")
+	assert(#sienne <= 255 and #mienne <= 255, "message trop long")
 end)
 
 Etape("le diagnostic parle", function()

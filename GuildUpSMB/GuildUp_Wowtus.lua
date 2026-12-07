@@ -35,10 +35,17 @@
 --   H~lundi~points…                 mes points de la semaine, un nombre par jour depuis lundi (0 = pas
 --                                   joué) : le classement de la semaine se remplit même chez ceux qui
 --                                   n'étaient pas connectés les jours d'avant
---   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S puis H
+--   G~clé~jour~secondes~ESSAI1,ESSAI2…  la partie du jour d'un personnage, lignes jouées comprises (7.12.1)
+--   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H et G, et le
+--                                   relais (ns.EstLeRelais) renvoie en plus la partie de celui qui demande
 -- Ma partie : GuildUpDB.motus.partie, commune aux personnages du compte (comme le WoWdex). Les scores du
 -- jour : GuildUpDB.motus.guilde, oubliés dès que le jour change. Les points jour par jour de chacun :
 -- GuildUpDB.motus.histo[clé][jour], oubliés au bout de JOURS_GARDES jours.
+-- Une partie par jour, même sur deux PC : GuildUpDB n'existe que sur le PC où il est rangé, donc avant la
+-- 7.12.1 le même personnage retrouvait une grille neuve sur un autre PC. Depuis, chaque ligne jouée part à la
+-- guilde (G), chacun garde les parties du jour (GuildUpDB.motus.parties), et à la connexion le relais
+-- renvoie au joueur la sienne : s'il en a joué plus ailleurs, sa grille la reprend (Rattraper), victoire ou
+-- défaite comprise. Il faut qu'un membre ait été connecté entre-temps pour la garder.
 
 local NOM_ADDON, ns = ...
 
@@ -160,6 +167,17 @@ local function Scores()
 		coffre.guilde = { jour = jour }
 	end
 	return coffre.guilde
+end
+
+-- Les parties du jour de chacun (lignes jouées et secondes), pour les rendre au joueur qui change de PC
+local function Parties()
+	local coffre = Coffre()
+	if not coffre then return {} end
+	local jour = Jour()
+	if type(coffre.parties) ~= "table" or coffre.parties.jour ~= jour then
+		coffre.parties = { jour = jour }
+	end
+	return coffre.parties
 end
 
 -- Le lundi de la semaine d'un jour. Le jour 0 (1er janvier 1970) était un jeudi, d'où le décalage de 3.
@@ -319,6 +337,77 @@ local function AnnoncerMaSemaine()
 	ns.EnvoyerAddon(PREFIXE, table.concat(bouts, "~"), "GUILD")
 end
 
+-- La partie du jour d'un personnage : ses lignes, séparées par des virgules (6 × 8 lettres au plus)
+local function MessagePartie(cle, jour, secondes, lignes)
+	return ("G~%s~%s~%s~%s"):format(cle, Base36(jour), Base36(math.floor(secondes or 0)), table.concat(lignes, ","))
+end
+
+local function AnnoncerMaPartie()
+	local p = partie
+	if not (p and p.mot and #p.lignes > 0) or not ns.EnvoyerAddon then return end
+	local cle = MaCle()
+	Parties()[cle] = { s = math.floor(p.secondes or 0), l = { unpack(p.lignes) } }
+	ns.EnvoyerAddon(PREFIXE, MessagePartie(cle, p.jour, p.secondes, p.lignes), "GUILD")
+end
+
+-- Les lignes reçues, vérifiées contre le mot du jour : bonne longueur, première lettre donnée, rien après
+-- la ligne gagnante ni au-delà de six. nil si quoi que ce soit cloche.
+local function LignesValides(texte, mot)
+	if not (texte and mot) then return nil end
+	local lignes = {}
+	for l in texte:gmatch("[^,]+") do
+		if #l ~= #mot or not l:find("^[A-Z]+$") or l:sub(1, 1) ~= mot:sub(1, 1) then return nil end
+		if #lignes >= ESSAIS or lignes[#lignes] == mot then return nil end
+		lignes[#lignes + 1] = l
+	end
+	if #lignes == 0 then return nil end
+	return lignes
+end
+
+-- Ma partie jouée sur un autre PC : si elle va plus loin que celle d'ici, ma grille la reprend
+local function Rattraper(lignes, secondes)
+	local p = Charger()
+	if not (p and p.mot) or partie ~= p or p.fini or #lignes <= #p.lignes then return end
+	p.lignes = { unpack(lignes) }
+	if vue and vue.champ then vue.champ:SetText("") end
+	if lignes[#lignes] == p.mot then
+		p.secondes = secondes -- le chrono de là-bas : les points sont les mêmes que ceux annoncés là-bas
+		p.fini, p.gagne = true, true
+		p.points = Points(#p.mot, p.secondes, #lignes)
+		Scores()[MaCle()] = { p = p.points, s = math.floor(p.secondes), l = #lignes }
+		Noter(MaCle(), p.jour, p.points)
+	else
+		p.secondes = math.max(p.secondes or 0, secondes)
+		if #lignes >= ESSAIS then p.fini, p.gagne, p.points = true, false, 0 end
+	end
+end
+
+local function RecevoirPartie(msg, qui, moi, solo)
+	local cle, jour, secondes, texte = msg:match("^G~([^~]+)~(%w+)~(%w+)~([%u,]+)$")
+	if not cle then return end
+	jour, secondes = tonumber(jour, 36), tonumber(secondes, 36)
+	if jour ~= Jour() or not secondes then return end
+	if qui == moi and not solo then return end -- ma propre annonce, déjà rangée
+	local mot = MotDuJour(jour)
+	local lignes = LignesValides(texte, mot)
+	if not lignes then return end
+	local parties = Parties()
+	local connue = parties[cle]
+	if not (type(connue) == "table" and type(connue.l) == "table" and #connue.l >= #lignes) then
+		parties[cle] = { s = secondes, l = lignes }
+	end
+	if cle == moi then
+		Rattraper(lignes, secondes)
+	elseif lignes[#lignes] == mot then
+		-- gagnée : le classement du jour se remplit même si son « S » nous a échappé
+		local points = Points(#mot, secondes, #lignes)
+		local s = Scores()
+		if not s[cle] then s[cle] = { p = points, s = secondes, l = #lignes } end
+		Noter(cle, jour, points)
+	end
+	if MajFenetre then MajFenetre() end
+end
+
 local function Recevoir(prefixe, msg, canal, expediteur)
 	if prefixe ~= PREFIXE or canal ~= "GUILD" or not msg or not expediteur then return end
 	local qui = Normaliser(expediteur)
@@ -329,7 +418,18 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		if qui ~= moi or solo then
 			AnnoncerMonScore()
 			AnnoncerMaSemaine()
+			AnnoncerMaPartie()
+			-- celui qui demande a peut-être joué sur un autre PC : le relais lui rend sa partie
+			local sienne = Parties()[qui]
+			if qui ~= moi and type(sienne) == "table" and type(sienne.l) == "table" and #sienne.l > 0
+				and (not ns.EstLeRelais or ns.EstLeRelais(qui)) and ns.EnvoyerAddon then
+				ns.EnvoyerAddon(PREFIXE, MessagePartie(qui, Jour(), sienne.s, sienne.l), "GUILD")
+			end
 		end
+		return
+	end
+	if msg:find("^G~") then
+		RecevoirPartie(msg, qui, moi, solo)
 		return
 	end
 	if msg:find("^H~") then
@@ -474,6 +574,7 @@ local function Valider()
 	end
 	p.lignes[#p.lignes + 1] = essai
 	vue.champ:SetText("")
+	AnnoncerMaPartie()
 	if essai == p.mot then
 		p.fini, p.gagne = true, true
 		p.points = Points(#p.mot, p.secondes, #p.lignes)
