@@ -249,7 +249,9 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
     la finit au sol. À droite, trois classements : celui **du jour** (points, temps et nombre de lignes de
     chacun), celui **de la semaine**, qui additionne les points de chaque jour joué depuis lundi et repart à
     zéro le lundi suivant, et celui **de toujours**, le total de chacun depuis qu'il joue, avec le nombre de
-    mots trouvés, qui ne repart jamais à zéro. Ces totaux circulent dans la guilde, donc les classements se
+    mots trouvés, qui ne repart jamais à zéro. Un quatrième onglet, **Records**, montre les trois membres qui
+    ont trouvé le mot le plus vite, puis la meilleure moyenne de points par partie (les parties perdues
+    comptent pour zéro, 3 parties au moins). Ces totaux circulent dans la guilde, donc les classements se
     remplissent même pour les jours où on n'était pas connecté. Un seul mot par jour, même sur deux
     PC : chaque ligne jouée est gardée par les membres connectés, qui la rendent à ton personnage quand il se
     connecte ailleurs. Les 1 318 mots viennent des noms français du jeu. La bulle du décollage se coupe avec la case

@@ -33,6 +33,10 @@
 -- Lundi()) ; et celui de toujours (7.13.0), le total de chacun depuis qu'il joue, jamais oublié
 -- (GuildUpDB.motus.toujours[clé] = { p = points, n = mots trouvés, d = dernier jour compté }). Ce total
 -- démarre avec les JOURS_GARDES jours déjà dans l'historique ; un jour n'y est compté qu'une fois (d).
+-- Les records (7.14.0), dans la même fiche : parties jouées, défaites comprises (j, et dj le dernier jour
+-- compté), et meilleur temps pour trouver le mot (r secondes, le jour rj). L'onglet Records montre les
+-- RAPIDES meilleurs temps, puis la meilleure moyenne de points par partie (MIN_PARTIES parties au moins).
+-- Une défaite n'est connue que par la partie du jour (G) : celles d'avant la 7.14.0 ne comptent pas.
 --
 -- Réseau (canal GUILD, préfixe "GuildUpMot") :
 --   S~jour~points~secondes~lignes   mon score du jour (nombres en base 36)
@@ -42,9 +46,12 @@
 --   G~clé~jour~secondes~ESSAI1,ESSAI2…  la partie du jour d'un personnage, lignes jouées comprises (7.12.1)
 --   T~clé:points:mots:jour,…        totaux de toujours (7.13.0), plusieurs membres par message ; on garde
 --                                   le plus grand total reçu pour chacun
---   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G et T (le
---                                   mien), et le relais (ns.EstLeRelais) renvoie en plus la partie de celui
---                                   qui demande et tous les totaux de toujours qu'il connaît
+--   M~clé:parties:jour:secondes:jour du record,…  parties jouées (défaites comprises) et meilleur temps
+--                                   (7.14.0), plusieurs membres par message ; le plus grand nombre de
+--                                   parties et le temps le plus court l'emportent
+--   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G, T et M
+--                                   (les miens), et le relais (ns.EstLeRelais) renvoie en plus la partie de
+--                                   celui qui demande, et tous les totaux et records qu'il connaît
 -- Ma partie : GuildUpDB.motus.partie, commune aux personnages du compte (comme le WoWdex). Les scores du
 -- jour : GuildUpDB.motus.guilde, oubliés dès que le jour change. Les points jour par jour de chacun :
 -- GuildUpDB.motus.histo[clé][jour], oubliés au bout de JOURS_GARDES jours.
@@ -66,6 +73,8 @@ local BONUS_LETTRE = 20        -- par lettre au-delà de MINI
 local CASE, ECART = 42, 6      -- taille d'une case de la grille et espace entre deux
 local TOUCHE = 26              -- taille d'une touche du clavier de l'écran
 local CLASSEMENT_MAX = 12
+local RAPIDES = 3              -- les records : les trois meilleurs temps
+local MIN_PARTIES = 3          -- parties jouées pour entrer au classement de la moyenne
 local PAS_RANG = 35            -- hauteur d'une ligne du classement
 local JOURS_GARDES = 14        -- au-delà, les scores passés sont oubliés
 local DELAI_TAXI = 20          -- secondes entre la carte des vols fermée et le décollage (repli sans UnitOnTaxi)
@@ -239,19 +248,51 @@ local function Toujours()
 					if j > t.d then t.d = j end
 				end
 			end
+			t.j, t.dj = t.n, t.d -- les défaites d'avant la 7.14.0 ne sont connues de personne
 			if t.p > 0 then coffre.toujours[cle] = t end
 		end
 	end
 	return coffre.toujours
 end
 
+-- La fiche de toujours d'un membre, créée vide au besoin
+local function Fiche(cle)
+	local tous = Toujours()
+	local t = tous[cle]
+	if type(t) ~= "table" then t = { p = 0, n = 0, d = 0 } ; tous[cle] = t end
+	return t
+end
+
+-- Parties jouées : au moins autant que de mots trouvés (un total reçu par T peut avoir pris de l'avance)
+local function NombreParties(t)
+	return math.max(t.j or 0, t.n or 0)
+end
+
+-- Une partie finie, gagnée ou perdue, comptée une seule fois par jour (dj = dernier jour compté). Si ce
+-- jour est déjà dans les mots trouvés (d), la partie y est déjà : on ne l'ajoute pas une deuxième fois.
+local function Jouee(cle, jour)
+	if not (cle and jour) then return end
+	local t = Fiche(cle)
+	if jour <= (t.dj or 0) then return end
+	t.j = NombreParties(t) + ((jour <= (t.d or 0)) and 0 or 1)
+	t.dj = jour
+end
+
+-- Le meilleur temps d'un membre pour trouver le mot (r, en secondes, et le jour rj)
+local function Chrono(cle, jour, secondes)
+	secondes = tonumber(secondes)
+	if not (cle and jour and secondes) or secondes < 0 then return end
+	secondes = math.floor(secondes)
+	local t = Fiche(cle)
+	if not t.r or secondes < t.r then t.r, t.rj = secondes, jour end
+end
+
 -- Un mot trouvé, ajouté au total de toujours, une seule fois par jour (on ne remonte jamais avant le
 -- dernier jour compté : un total plus complet arrive de toute façon par le message T)
 Compter = function(cle, jour, points)
 	if not (cle and jour and points) or points <= 0 then return end
-	local tous = Toujours()
-	local t = tous[cle]
-	if type(t) ~= "table" then t = { p = 0, n = 0, d = 0 } ; tous[cle] = t end
+	Jouee(cle, jour) -- avant le total : Jouee regarde si ce jour y est déjà
+	local t = Fiche(cle)
 	if jour <= (t.d or 0) then return end
 	t.p, t.n, t.d = (t.p or 0) + points, (t.n or 0) + 1, jour
 end
@@ -423,7 +464,56 @@ local function RecevoirTotaux(msg)
 		p, n, d = tonumber(p or "", 36), tonumber(n or "", 36), tonumber(d or "", 36)
 		if cle and p and n and d and p > 0 then
 			local t = tous[cle]
-			if type(t) ~= "table" or p > (t.p or 0) then tous[cle] = { p = p, n = n, d = d } end
+			if type(t) ~= "table" then
+				tous[cle] = { p = p, n = n, d = d }
+			elseif p > (t.p or 0) then
+				t.p, t.n, t.d = p, n, d -- en place : les parties jouées et le record restent
+			end
+		end
+	end
+	if MajFenetre then MajFenetre() end
+end
+
+-- Parties jouées et meilleur temps (7.14.0) : « clé:parties:jour compté:secondes:jour du record », plusieurs
+-- par message ; les deux derniers champs sont vides sans mot trouvé. Un genre à part (M), pour que les
+-- versions qui lisent T ne voient rien changer.
+local function EntreeRecord(cle, t)
+	return ("%s:%s:%s:%s:%s"):format(cle, Base36(NombreParties(t)), Base36(t.dj or 0),
+		t.r and Base36(t.r) or "", t.r and Base36(t.rj or 0) or "")
+end
+
+local function EnvoyerRecords(entrees)
+	if #entrees == 0 or not ns.EnvoyerAddon then return end
+	local morceaux = ns.Morceaux and ns.Morceaux(entrees, 200) or { table.concat(entrees, ",") }
+	for _, m in ipairs(morceaux) do ns.EnvoyerAddon(PREFIXE, "M~" .. m, "GUILD") end
+end
+
+local function AnnoncerMesRecords()
+	local t = Toujours()[MaCle()]
+	if type(t) == "table" and NombreParties(t) > 0 then EnvoyerRecords({ EntreeRecord(MaCle(), t) }) end
+end
+
+local function AnnoncerTousLesRecords(sauf)
+	local entrees = {}
+	for cle, t in pairs(Toujours()) do
+		if cle ~= sauf and type(t) == "table" and NombreParties(t) > 0 then
+			entrees[#entrees + 1] = EntreeRecord(cle, t)
+		end
+	end
+	table.sort(entrees)
+	EnvoyerRecords(entrees)
+end
+
+-- Le plus grand nombre de parties l'emporte (avec son jour), et le meilleur temps le plus court
+local function RecevoirRecords(msg)
+	for entree in msg:sub(3):gmatch("[^,]+") do
+		local cle, j, dj, r, rj = entree:match("^([^:~]+):(%w+):(%w+):(%w*):(%w*)$")
+		j, dj = tonumber(j or "", 36), tonumber(dj or "", 36)
+		if cle and j and dj then
+			local t = Fiche(cle)
+			if j > NombreParties(t) then t.j, t.dj = j, math.max(dj, t.dj or 0) end
+			r, rj = tonumber(r or "", 36), tonumber(rj or "", 36)
+			if r and rj then Chrono(cle, rj, r) end
 		end
 	end
 	if MajFenetre then MajFenetre() end
@@ -468,9 +558,13 @@ local function Rattraper(lignes, secondes)
 		p.points = Points(#p.mot, p.secondes, #lignes)
 		Scores()[MaCle()] = { p = p.points, s = math.floor(p.secondes), l = #lignes }
 		Noter(MaCle(), p.jour, p.points)
+		Chrono(MaCle(), p.jour, p.secondes)
 	else
 		p.secondes = math.max(p.secondes or 0, secondes)
-		if #lignes >= ESSAIS then p.fini, p.gagne, p.points = true, false, 0 end
+		if #lignes >= ESSAIS then
+			p.fini, p.gagne, p.points = true, false, 0
+			Jouee(MaCle(), p.jour)
+		end
 	end
 end
 
@@ -496,6 +590,9 @@ local function RecevoirPartie(msg, qui, moi, solo)
 		local s = Scores()
 		if not s[cle] then s[cle] = { p = points, s = secondes, l = #lignes } end
 		Noter(cle, jour, points)
+		Chrono(cle, jour, secondes)
+	elseif #lignes >= ESSAIS then
+		Jouee(cle, jour) -- perdue : elle compte dans sa moyenne
 	end
 	if MajFenetre then MajFenetre() end
 end
@@ -512,6 +609,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 			AnnoncerMaSemaine()
 			AnnoncerMaPartie()
 			AnnoncerMonTotal()
+			AnnoncerMesRecords()
 			if qui ~= moi and (not ns.EstLeRelais or ns.EstLeRelais(qui)) then
 				-- celui qui demande a peut-être joué sur un autre PC : le relais lui rend sa partie
 				local sienne = Parties()[qui]
@@ -519,6 +617,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 					ns.EnvoyerAddon(PREFIXE, MessagePartie(qui, Jour(), sienne.s, sienne.l), "GUILD")
 				end
 				AnnoncerTousLesTotaux(moi)
+				AnnoncerTousLesRecords(moi)
 			end
 		end
 		return
@@ -526,6 +625,11 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	if msg:find("^T~") then
 		if qui == moi and not solo then return end -- mes propres totaux, déjà rangés
 		RecevoirTotaux(msg)
+		return
+	end
+	if msg:find("^M~") then
+		if qui == moi and not solo then return end
+		RecevoirRecords(msg)
 		return
 	end
 	if msg:find("^G~") then
@@ -551,6 +655,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	if not points or jour ~= Jour() then return end
 	if qui == moi and not solo then return end -- mon propre score, déjà noté
 	Noter(qui, jour, points)
+	Chrono(qui, jour, secondes)
 	local s = Scores()
 	s[qui] = { p = points, s = secondes or 0, l = lignes or ESSAIS }
 	if MajFenetre then MajFenetre() end
@@ -681,15 +786,19 @@ local function Valider()
 		local s = Scores()
 		s[MaCle()] = { p = p.points, s = math.floor(p.secondes or 0), l = #p.lignes }
 		Noter(MaCle(), p.jour, p.points)
+		Chrono(MaCle(), p.jour, p.secondes)
 		AnnoncerMonScore()
 		AnnoncerMaSemaine()
 		AnnoncerMonTotal()
+		AnnoncerMesRecords()
 		if ns.Notifier then
 			ns.Notifier("motus", "WoWTUS", ("Trouvé : |cffffd100%s|r · %d points"):format(p.mot, p.points), nil,
 				function() if ns.MontrerWowtus then ns.MontrerWowtus() end end)
 		end
 	elseif #p.lignes >= ESSAIS then
 		p.fini, p.gagne, p.points = true, false, 0
+		Jouee(MaCle(), p.jour)
+		AnnoncerMesRecords()
 	end
 	MajFenetre()
 end
@@ -709,6 +818,79 @@ local function Effacer()
 	if not champ then return end
 	local texte = champ:GetText() or ""
 	if #texte > 0 then champ:SetText(texte:sub(1, #texte - 1)) end
+end
+
+-- Les rangées du classement : une seule liste, ou, pour les records, deux blocs chacun sous son sous-titre
+-- (les RAPIDES premières pour les plus rapides, les suivantes pour la moyenne)
+local HAUT_RAPIDES, HAUT_MOYENNE = -76, -205 -- haut de la première rangée de chaque bloc
+local function PlacerRangs(records)
+	local cl = vue.carteClassement
+	if vue.rangsRecords == records then return end
+	vue.rangsRecords = records
+	for i, r in ipairs(vue.rangs) do
+		local y = -58 - (i - 1) * PAS_RANG
+		if records then
+			y = (i <= RAPIDES) and (HAUT_RAPIDES - (i - 1) * PAS_RANG)
+				or (HAUT_MOYENNE - (i - RAPIDES - 1) * PAS_RANG)
+		end
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", cl, "TOPLEFT", 10, y)
+		r:SetPoint("RIGHT", cl, "RIGHT", -10, 0)
+	end
+	for _, sous in ipairs({ cl.sousRapides, cl.sousMoyenne }) do
+		if records then sous:Show() else sous:Hide() end
+	end
+end
+
+-- Les records : les RAPIDES meilleurs temps de la guilde (un par membre), puis la meilleure moyenne de points
+-- par partie jouée, défaites comprises, pour qui a joué au moins MIN_PARTIES parties
+local function RemplirRecords(cl)
+	local rapides, moyennes = {}, {}
+	for cle, t in pairs(Toujours()) do
+		if type(t) == "table" then
+			if t.r then rapides[#rapides + 1] = { cle = cle, r = t.r, rj = t.rj or 0 } end
+			local n = NombreParties(t)
+			if n >= MIN_PARTIES then moyennes[#moyennes + 1] = { cle = cle, m = (t.p or 0) / n, n = n } end
+		end
+	end
+	table.sort(rapides, function(a, b)
+		if a.r ~= b.r then return a.r < b.r end
+		if a.rj ~= b.rj then return a.rj < b.rj end -- à temps égal, le premier à l'avoir fait
+		return a.cle < b.cle
+	end)
+	table.sort(moyennes, function(a, b)
+		if a.m ~= b.m then return a.m > b.m end
+		if a.n ~= b.n then return a.n > b.n end
+		return a.cle < b.cle
+	end)
+	local moi = MaCle()
+	for i = 1, CLASSEMENT_MAX do
+		local r, e = vue.rangs[i], nil
+		if i <= RAPIDES then
+			e = rapides[i]
+			if e then
+				r.nom:SetText(("%d. %s"):format(i, NomJoueur(e.cle)))
+				r.detail:SetText(Secondes(e.r))
+			end
+		elseif i < CLASSEMENT_MAX then -- la dernière rangée déborderait sous les deux sous-titres
+			local rang = i - RAPIDES
+			e = moyennes[rang]
+			if e then
+				r.nom:SetText(("%d. %s"):format(rang, NomJoueur(e.cle)))
+				r.detail:SetText(("%d pts par partie · %d parties"):format(math.floor(e.m + 0.5), e.n))
+			end
+		end
+		r:SetShown(e ~= nil)
+		if e then r:Fort(e.cle == moi) end
+	end
+	cl.titre:SetText("Records de toujours")
+	cl.sousRapides:SetText(#rapides > 0 and "Les plus rapides à trouver le mot"
+		or "Les plus rapides : personne n'a encore trouvé de mot.")
+	cl.sousMoyenne:SetText(#moyennes > 0
+		and ("Meilleure moyenne par partie (%d parties au moins)"):format(MIN_PARTIES)
+		or ("Meilleure moyenne par partie : personne n'a encore joué %d parties."):format(MIN_PARTIES))
+	cl.aucun:SetText("")
+	cl.compte:SetText("")
 end
 
 MajFenetre = function()
@@ -782,9 +964,22 @@ MajFenetre = function()
 	end
 	vue.aide:SetShown(jouable and not vue.champ:HasFocus())
 
-	-- le classement, du jour, de la semaine ou de toujours
+	-- le classement, du jour, de la semaine ou de toujours, ou les records
 	local cl, mode = vue.carteClassement, vue.mode
-	local semaine, toujours = mode == "semaine", mode == "toujours"
+	local semaine, toujours, records = mode == "semaine", mode == "toujours", mode == "records"
+	local choisi = records and cl.ongletRecords or toujours and cl.ongletToujours or semaine and cl.ongletSemaine
+		or cl.ongletJour
+	for _, b in ipairs({ cl.ongletJour, cl.ongletSemaine, cl.ongletToujours, cl.ongletRecords }) do
+		local actif = (b == choisi)
+		b.texte:SetTextColor(actif and c.ors[1] or c.gris[1], actif and c.ors[2] or c.gris[2],
+			actif and c.ors[3] or c.gris[3])
+		b:SetAlpha(actif and 1 or 0.65)
+	end
+	PlacerRangs(records)
+	if records then
+		RemplirRecords(cl)
+		return
+	end
 	local liste = {}
 	if semaine or toujours then
 		if semaine then
@@ -814,13 +1009,6 @@ MajFenetre = function()
 	end
 	cl.titre:SetText(toujours and "Classement de toujours" or semaine and "Classement de la semaine"
 		or "Classement du jour")
-	local choisi = toujours and cl.ongletToujours or semaine and cl.ongletSemaine or cl.ongletJour
-	for _, b in ipairs({ cl.ongletJour, cl.ongletSemaine, cl.ongletToujours }) do
-		local actif = (b == choisi)
-		b.texte:SetTextColor(actif and c.ors[1] or c.gris[1], actif and c.ors[2] or c.gris[2],
-			actif and c.ors[3] or c.gris[3])
-		b:SetAlpha(actif and 1 or 0.65)
-	end
 	local moi = MaCle()
 	for i = 1, CLASSEMENT_MAX do
 		local r, e = vue.rangs[i], liste[i]
@@ -905,27 +1093,44 @@ local function CreerOnglet(parent)
 	f.clavier = CreerClavier(carte, Taper, Effacer, Valider)
 	f.clavier:SetPoint("BOTTOM", carte, "BOTTOM", 0, 16)
 
-	-- le classement, à droite : trois onglets, le jour, la semaine et toujours
+	-- le classement, à droite : quatre onglets, le jour, la semaine, toujours et les records
 	local cl = UI.Carte(f, "Classement du jour")
 	cl:SetPoint("TOPLEFT", carte, "TOPRIGHT", 12, 0)
 	cl:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 	f.carteClassement = cl
 	f.mode = "jour"
-	cl.ongletJour = UI.Bouton(cl, "Jour", nil, 64, 20)
+	cl.ongletJour = UI.Bouton(cl, "Jour", nil, 56, 20)
 	cl.ongletJour:SetPoint("TOPLEFT", cl, "TOPLEFT", 10, -32)
 	cl.ongletJour:SetScript("OnClick", function() f.mode = "jour" ; MajFenetre() end)
 	UI.Infobulle(cl.ongletJour, "Les points du mot du jour")
-	cl.ongletSemaine = UI.Bouton(cl, "Semaine", nil, 78, 20)
+	cl.ongletSemaine = UI.Bouton(cl, "Semaine", nil, 72, 20)
 	cl.ongletSemaine:SetPoint("TOPLEFT", cl.ongletJour, "TOPRIGHT", 4, 0)
 	cl.ongletSemaine:SetScript("OnClick", function() f.mode = "semaine" ; MajFenetre() end)
 	UI.Infobulle(cl.ongletSemaine, "Le total depuis lundi",
 		"Les points de chaque jour joué depuis lundi, additionnés. La semaine repart à zéro le lundi.")
-	cl.ongletToujours = UI.Bouton(cl, "Toujours", nil, 78, 20)
+	cl.ongletToujours = UI.Bouton(cl, "Toujours", nil, 72, 20)
 	cl.ongletToujours:SetPoint("TOPLEFT", cl.ongletSemaine, "TOPRIGHT", 4, 0)
 	cl.ongletToujours:SetScript("OnClick", function() f.mode = "toujours" ; MajFenetre() end)
 	UI.Infobulle(cl.ongletToujours, "Le total depuis toujours",
 		"Tous les points marqués par chacun depuis qu'il joue au WoWTUS, et le nombre de mots trouvés. "
 		.. "Ce total ne repart jamais à zéro.")
+	cl.ongletRecords = UI.Bouton(cl, "Records", nil, 72, 20)
+	cl.ongletRecords:SetPoint("TOPLEFT", cl.ongletToujours, "TOPRIGHT", 4, 0)
+	cl.ongletRecords:SetScript("OnClick", function() f.mode = "records" ; MajFenetre() end)
+	UI.Infobulle(cl.ongletRecords, "Les records de la guilde",
+		"En haut, les trois membres qui ont trouvé le mot le plus vite, avec leur meilleur temps. En dessous, "
+		.. ("la meilleure moyenne de points par partie. Les parties perdues comptent pour zéro, et il faut en avoir joué au moins %d pour y entrer.")
+			:format(MIN_PARTIES))
+	cl.sousRapides = UI.Texte(cl, "GameFontNormalSmall", UI.C.ors)
+	cl.sousRapides:SetPoint("TOPLEFT", cl, "TOPLEFT", 14, -60)
+	cl.sousRapides:SetPoint("RIGHT", cl, "RIGHT", -14, 0)
+	cl.sousRapides:SetJustifyH("LEFT")
+	cl.sousRapides:Hide()
+	cl.sousMoyenne = UI.Texte(cl, "GameFontNormalSmall", UI.C.ors)
+	cl.sousMoyenne:SetPoint("TOPLEFT", cl, "TOPLEFT", 14, HAUT_MOYENNE + 18)
+	cl.sousMoyenne:SetPoint("RIGHT", cl, "RIGHT", -14, 0)
+	cl.sousMoyenne:SetJustifyH("LEFT")
+	cl.sousMoyenne:Hide()
 	cl.aucun = UI.Texte(cl, "GameFontHighlight", UI.C.gris)
 	cl.aucun:SetPoint("TOPLEFT", cl, "TOPLEFT", 14, -62)
 	cl.aucun:SetPoint("RIGHT", cl, "RIGHT", -14, 0)
@@ -1060,4 +1265,8 @@ ns.DiagWowtus = function(L)
 	for _ in pairs(Toujours()) do classes = classes + 1 end
 	L(("wowtus, depuis toujours : %d membre(s) classé(s), %d points et %d mot(s) pour moi"):format(classes,
 		type(moi) == "table" and moi.p or 0, type(moi) == "table" and moi.n or 0))
+	if type(moi) == "table" then
+		L(("wowtus, mes records : %d partie(s) jouée(s), meilleur temps %s"):format(NombreParties(moi),
+			moi.r and Secondes(moi.r) or "aucun"))
+	end
 end

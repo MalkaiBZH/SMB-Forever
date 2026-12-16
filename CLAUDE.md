@@ -175,8 +175,9 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   perdre les parties, les scores et les réglages des joueurs. `S~jour~points~secondes~lignes` pour le score du jour
   et `H~lundi~points…` pour la semaine, un nombre par jour depuis lundi, tout en base 36, `G~clé~jour~secondes~lignes`
   pour la partie du jour (elle suit le personnage d'un PC à l'autre, 7.12.1), `T~clé:points:mots:jour,…` pour les
-  totaux de toujours (le plus grand gagne, 7.13.0), plus `Q` à la connexion à quoi on répond `S`, `H`, `G` et `T`, le
-  relais renvoyant en plus la partie du demandeur et tous les totaux ; le mot du jour ne circule jamais, chacun le
+  totaux de toujours (le plus grand gagne, 7.13.0), `M~clé:parties:jour:secondes:jour,…` pour les records (parties
+  jouées défaites comprises, meilleur temps ; onglet Records, 7.14.0), plus `Q` à la connexion à quoi on répond `S`,
+  `H`, `G`, `T` et `M`, le relais renvoyant en plus la partie du demandeur et tous les totaux et records ; le mot du jour ne circule jamais, chacun le
   calcule de la date. Une partie commencée en vol (`partie.commencee`) reste ouverte au sol jusqu'au bout.
   Les points jour par jour de chacun sont gardés dans `GuildUpDB.motus.histo[clé][jour]`, oubliés au bout de
   `JOURS_GARDES` jours, et c'est de là que sort le classement de la semaine),

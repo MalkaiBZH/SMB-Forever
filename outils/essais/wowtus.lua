@@ -4,7 +4,8 @@
 -- (lettres en double comprises), victoire et points, message envoyé à la guilde, score reçu d'un membre,
 -- classement, chrono qui ne tourne qu'en vol, grille figée à l'atterrissage, remise à zéro le lendemain, et
 -- partie jouée sur un autre PC reprise (message G) au lieu d'offrir une deuxième grille, partie commencée en
--- vol qui continue au sol, et classement de toujours (message T).
+-- vol qui continue au sol, classement de toujours (message T), et records : plus rapides et meilleure
+-- moyenne par partie (message M).
 -- Usage, depuis la racine du dépôt :  lua outils/essais/wowtus.lua GuildUpSMB   (code de sortie 1 si un essai rate)
 local client = dofile((arg[0]:gsub("[^/\\]*$", "")) .. "faux_client.lua")
 local ns, db, cadres = client.ns, client.db, client.cadres
@@ -460,6 +461,83 @@ Etape("classement de toujours : les points s'additionnent sans jamais repartir �
 	end
 	assert(mien, "mon total n'est pas annoncé")
 	assert(autres, "le relais n'envoie pas les totaux qu'il connaît")
+end)
+
+Etape("records : les plus rapides et la meilleure moyenne par partie", function()
+	local Base36 = ns.Base36
+	local tous = db.motus.toujours
+	-- mes parties sont comptées, défaites comprises (une partie perdue plus haut)
+	local moi = tous["Miko-Forever"]
+	assert(moi.j and moi.j > moi.n, ("parties %s pour %d mots : la défaite n'est pas comptée"):format(tostring(moi.j), moi.n))
+	assert(moi.r, "mon meilleur temps n'est pas gardé")
+	-- un membre très rapide, connu seulement par le relais
+	ecouteur("GuildUpMot", ("M~Eclair-Forever:%s:%s:%s:%s"):format(Base36(10), Base36(100), Base36(2), Base36(100)),
+		"GUILD", "Autre-Forever")
+	assert(tous["Eclair-Forever"] and tous["Eclair-Forever"].r == 2, "le record reçu n'est pas gardé")
+	-- un temps plus lent ou moins de parties ne défont rien
+	ecouteur("GuildUpMot", ("M~Eclair-Forever:%s:%s:%s:%s"):format(Base36(1), Base36(1), Base36(50), Base36(1)),
+		"GUILD", "Autre-Forever")
+	assert(tous["Eclair-Forever"].r == 2 and tous["Eclair-Forever"].j == 10, "un record moins bon a écrasé le bon")
+	-- l'onglet Records
+	local b = onglet.carteClassement.ongletRecords
+	b.__scripts.OnClick(b)
+	assert(onglet.carteClassement.titre.__texte:find("Records"), "le titre ne passe pas aux records")
+	assert(onglet.rangs[1].nom.__texte:find("Eclair"), "mauvais plus rapide : " .. onglet.rangs[1].nom.__texte)
+	assert(onglet.rangs[1].detail.__texte == "2 s", "temps inattendu : " .. onglet.rangs[1].detail.__texte)
+	assert(onglet.carteClassement.sousRapides.__texte:find("rapides"), "sous-titre des plus rapides absent")
+	-- la moyenne : 20000 points en 40 parties pour Ronan (un total plus grand, reçu par T), en tête ;
+	-- Eclair, 10 parties sans un point, en dernier
+	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s"):format(Base36(20000), Base36(40),
+		Base36(math.floor(ns.Maintenant() / 86400))), "GUILD", "Autre-Forever")
+	assert(onglet.rangs[4].nom.__texte:find("^1%. .*Ronan"), "mauvais premier en moyenne : " .. onglet.rangs[4].nom.__texte)
+	assert(onglet.rangs[4].detail.__texte:find("500 pts par partie") and onglet.rangs[4].detail.__texte:find("40 parties"),
+		"moyenne inattendue : " .. onglet.rangs[4].detail.__texte)
+	local dernier, vieux, ancien
+	for i = 4, 11 do
+		local r = onglet.rangs[i]
+		if r.__montre then
+			dernier = r
+			if r.nom.__texte:find("Vieux") then vieux = true end
+			if r.nom.__texte:find("Autre") then ancien = true end
+		end
+	end
+	assert(vieux, "Vieux (25 parties) manque à la moyenne")
+	assert(not ancien, "un membre avec moins de 3 parties est entré à la moyenne")
+	assert(dernier and dernier.nom.__texte:find("Eclair") and dernier.detail.__texte:find("^0 pts"),
+		"Eclair devrait être dernier, à 0 : " .. (dernier and dernier.nom.__texte or "personne"))
+	assert(onglet.rangs[12].__montre == false, "la dernière rangée déborde sous les records")
+	-- une défaite reçue un autre jour fait baisser sa moyenne
+	client.Avancer(86400)
+	onglet.Maj()
+	local jour = math.floor(ns.Maintenant() / 86400)
+	local mot = db.motus.partie.mot
+	local faux = mot:sub(1, 1) .. ("Z"):rep(#mot - 1)
+	if faux == mot then faux = mot:sub(1, 1) .. ("B"):rep(#mot - 1) end
+	local six = {}
+	for i = 1, 6 do six[i] = faux end
+	ecouteur("GuildUpMot", ("G~Ronan-Forever~%s~%s~%s"):format(Base36(jour), Base36(90), table.concat(six, ",")),
+		"GUILD", "Ronan-Forever")
+	assert(tous["Ronan-Forever"].j == 41, "la défaite de Ronan n'est pas comptée : " .. tostring(tous["Ronan-Forever"].j))
+	assert(tous["Ronan-Forever"].p == 20000, "une défaite a changé les points")
+	-- 20000 / 41 = 487,8
+	assert(onglet.rangs[4].detail.__texte:find("488 pts par partie"), "moyenne après défaite : " .. onglet.rangs[4].detail.__texte)
+	-- les autres onglets retrouvent leur liste unique
+	local bJour = onglet.carteClassement.ongletJour
+	bJour.__scripts.OnClick(bJour)
+	assert(onglet.carteClassement.sousRapides.__montre == false, "le sous-titre des records reste affiché")
+	-- à la connexion d'un membre : mes records, et ceux que le relais connaît
+	local n = #envoyes
+	ecouteur("GuildUpMot", "Q", "GUILD", "Ronan-Forever")
+	local mien, autres = false, false
+	for i = n + 1, #envoyes do
+		if envoyes[i]:find("^M~") then
+			assert(#envoyes[i] <= 255, "message trop long")
+			if envoyes[i]:find("Miko%-Forever:") then mien = true end
+			if envoyes[i]:find("Eclair%-Forever:") then autres = true end
+		end
+	end
+	assert(mien, "mes records ne sont pas annoncés")
+	assert(autres, "le relais n'envoie pas les records qu'il connaît")
 end)
 
 Etape("le diagnostic parle", function()
