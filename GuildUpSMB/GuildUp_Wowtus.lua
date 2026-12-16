@@ -37,6 +37,11 @@
 -- compté), et meilleur temps pour trouver le mot (r secondes, le jour rj). L'onglet Records montre les
 -- RAPIDES meilleurs temps, puis la meilleure moyenne de points par partie (MIN_PARTIES parties au moins).
 -- Une défaite n'est connue que par la partie du jour (G) : celles d'avant la 7.14.0 ne comptent pas.
+-- Une bulle (BulleRecord) part quand un temps joué en direct entre sur ce podium ou y monte, s'il déloge
+-- quelqu'un ; jamais pour un record ancien reçu du relais.
+-- La série (7.15.0), dans la même fiche : s jours de suite avec un mot trouvé, le dernier étant sj. Elle
+-- part de l'historique, avance d'un jour à chaque mot trouvé le lendemain, et s'éteint si sj est plus vieux
+-- qu'hier. Affichée dans les classements du jour et de toujours dès deux jours.
 --
 -- Réseau (canal GUILD, préfixe "GuildUpMot") :
 --   S~jour~points~secondes~lignes   mon score du jour (nombres en base 36)
@@ -49,9 +54,11 @@
 --   M~clé:parties:jour:secondes:jour du record,…  parties jouées (défaites comprises) et meilleur temps
 --                                   (7.14.0), plusieurs membres par message ; le plus grand nombre de
 --                                   parties et le temps le plus court l'emportent
---   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G, T et M
+--   D~clé:jours de suite:dernier jour,…  séries encore vivantes (7.15.0), plusieurs membres par message ; la
+--                                   plus récente l'emporte, puis la plus longue
+--   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G, T, M et D
 --                                   (les miens), et le relais (ns.EstLeRelais) renvoie en plus la partie de
---                                   celui qui demande, et tous les totaux et records qu'il connaît
+--                                   celui qui demande, et tous les totaux, records et séries qu'il connaît
 -- Ma partie : GuildUpDB.motus.partie, commune aux personnages du compte (comme le WoWdex). Les scores du
 -- jour : GuildUpDB.motus.guilde, oubliés dès que le jour change. Les points jour par jour de chacun :
 -- GuildUpDB.motus.histo[clé][jour], oubliés au bout de JOURS_GARDES jours.
@@ -117,6 +124,12 @@ end
 
 local function Jour(quand)
 	return math.floor((quand or Maintenant()) / 86400)
+end
+
+local function Secondes(n)
+	n = math.floor(n or 0)
+	if n < 60 then return ("%d s"):format(n) end
+	return ("%d min %02d s"):format(math.floor(n / 60), n % 60)
 end
 
 -- Le mot du jour. Rien de hasardeux : math.random dépendrait de la graine du client et chacun aurait son
@@ -278,13 +291,99 @@ local function Jouee(cle, jour)
 	t.dj = jour
 end
 
--- Le meilleur temps d'un membre pour trouver le mot (r, en secondes, et le jour rj)
-local function Chrono(cle, jour, secondes)
+-- Les meilleurs temps de la guilde, du plus rapide au plus lent (un par membre ; à temps égal, le premier à
+-- l'avoir fait passe devant)
+local function ListeRapides()
+	local liste = {}
+	for cle, t in pairs(Toujours()) do
+		if type(t) == "table" and t.r then liste[#liste + 1] = { cle = cle, r = t.r, rj = t.rj or 0 } end
+	end
+	table.sort(liste, function(a, b)
+		if a.r ~= b.r then return a.r < b.r end
+		if a.rj ~= b.rj then return a.rj < b.rj end
+		return a.cle < b.cle
+	end)
+	return liste
+end
+
+local function RangRapide(liste, cle)
+	for i, e in ipairs(liste) do
+		if e.cle == cle then return i end
+	end
+	return nil
+end
+
+local function Ordinal(n)
+	return n == 1 and "1re" or ("%de"):format(n)
+end
+
+-- Une bulle quand un temps entre sur le podium des plus rapides ou y monte. Seulement s'il déloge
+-- quelqu'un : un podium pas encore plein (les premiers jours) ne fait rien sonner, sauf pour la 1re place
+-- prise à un autre.
+local function BulleRecord(cle, avant, apres, secondes)
+	local rang = RangRapide(apres, cle)
+	if not rang or rang > RAPIDES then return end
+	local ancien = RangRapide(avant, cle)
+	if ancien and ancien <= rang then return end
+	local chef = avant[1] and avant[1].cle
+	if #avant < RAPIDES and not (rang == 1 and chef and chef ~= cle) then return end
+	if not ns.Notifier then return end
+	local texte
+	if cle == MaCle() then
+		texte = rang == 1
+			and ("Nouveau record : |cffffd100%s|r, tu es le plus rapide de la guilde !"):format(Secondes(secondes))
+			or ("Tu montes à la |cffffd100%s place|r des plus rapides, en %s."):format(Ordinal(rang), Secondes(secondes))
+	else
+		texte = rang == 1
+			and ("%s bat le record : |cffffd100%s|r, le temps le plus rapide de la guilde !")
+				:format(NomJoueur(cle), Secondes(secondes))
+			or ("%s monte à la |cffffd100%s place|r des plus rapides, en %s.")
+				:format(NomJoueur(cle), Ordinal(rang), Secondes(secondes))
+	end
+	ns.Notifier("motus", "WoWTUS", texte, nil, function()
+		if vue then vue.mode = "records" end
+		if ns.MontrerWowtus then ns.MontrerWowtus() end
+	end)
+end
+
+-- Le meilleur temps d'un membre pour trouver le mot (r, en secondes, et le jour rj). « direct » : une partie
+-- qui vient de se jouer (pas un record ancien relayé à la connexion), qui peut faire sonner une bulle.
+local function Chrono(cle, jour, secondes, direct)
 	secondes = tonumber(secondes)
 	if not (cle and jour and secondes) or secondes < 0 then return end
 	secondes = math.floor(secondes)
 	local t = Fiche(cle)
-	if not t.r or secondes < t.r then t.r, t.rj = secondes, jour end
+	if t.r and secondes >= t.r then return end
+	local avant = direct and ListeRapides()
+	t.r, t.rj = secondes, jour
+	if direct then BulleRecord(cle, avant, ListeRapides(), secondes) end
+end
+
+-- La série : jours de suite avec un mot trouvé (s jours, le dernier sj). Elle part de l'historique la
+-- première fois (JOURS_GARDES jours au plus), puis avance d'un jour à chaque mot trouvé le lendemain du
+-- précédent ; un jour sans mot trouvé la remet à 1 au mot suivant.
+local function Enchainer(cle, jour)
+	local t = Fiche(cle)
+	if not t.sj then
+		local jours = Histo()[cle] or {}
+		local dernier = 0
+		for j, p in pairs(jours) do
+			if type(p) == "number" and p > 0 and j > dernier then dernier = j end
+		end
+		if dernier == 0 then dernier = jour end
+		local s = 0
+		while (jours[dernier - s] or 0) > 0 do s = s + 1 end
+		t.s, t.sj = math.max(1, s), dernier
+	end
+	if jour <= t.sj then return end
+	t.s = (jour == t.sj + 1) and ((t.s or 0) + 1) or 1
+	t.sj = jour
+end
+
+-- La série affichée : encore vivante si le dernier mot trouvé date d'aujourd'hui ou d'hier
+local function SerieDe(t)
+	if type(t) ~= "table" or not t.sj or t.sj < Jour() - 1 then return 0 end
+	return t.s or 0
 end
 
 -- Un mot trouvé, ajouté au total de toujours, une seule fois par jour (on ne remonte jamais avant le
@@ -292,6 +391,7 @@ end
 Compter = function(cle, jour, points)
 	if not (cle and jour and points) or points <= 0 then return end
 	Jouee(cle, jour) -- avant le total : Jouee regarde si ce jour y est déjà
+	Enchainer(cle, jour)
 	local t = Fiche(cle)
 	if jour <= (t.d or 0) then return end
 	t.p, t.n, t.d = (t.p or 0) + points, (t.n or 0) + 1, jour
@@ -519,6 +619,45 @@ local function RecevoirRecords(msg)
 	if MajFenetre then MajFenetre() end
 end
 
+-- Les séries (7.15.0) : « clé:jours de suite:dernier jour », plusieurs par message. Seules les séries encore
+-- vivantes circulent (dernier mot trouvé hier ou aujourd'hui).
+local function EntreeSerie(cle, t)
+	return ("%s:%s:%s"):format(cle, Base36(t.s or 0), Base36(t.sj or 0))
+end
+
+local function EnvoyerSeries(entrees)
+	if #entrees == 0 or not ns.EnvoyerAddon then return end
+	local morceaux = ns.Morceaux and ns.Morceaux(entrees, 200) or { table.concat(entrees, ",") }
+	for _, m in ipairs(morceaux) do ns.EnvoyerAddon(PREFIXE, "D~" .. m, "GUILD") end
+end
+
+local function AnnoncerMaSerie()
+	local t = Toujours()[MaCle()]
+	if SerieDe(t) > 0 then EnvoyerSeries({ EntreeSerie(MaCle(), t) }) end
+end
+
+local function AnnoncerToutesLesSeries(sauf)
+	local entrees = {}
+	for cle, t in pairs(Toujours()) do
+		if cle ~= sauf and SerieDe(t) > 0 then entrees[#entrees + 1] = EntreeSerie(cle, t) end
+	end
+	table.sort(entrees)
+	EnvoyerSeries(entrees)
+end
+
+-- La série la plus récente l'emporte ; au même dernier jour, la plus longue
+local function RecevoirSeries(msg)
+	for entree in msg:sub(3):gmatch("[^,]+") do
+		local cle, s, sj = entree:match("^([^:~]+):(%w+):(%w+)$")
+		s, sj = tonumber(s or "", 36), tonumber(sj or "", 36)
+		if cle and s and sj and s > 0 and sj <= Jour() then
+			local t = Fiche(cle)
+			if not t.sj or sj > t.sj or (sj == t.sj and s > (t.s or 0)) then t.s, t.sj = s, sj end
+		end
+	end
+	if MajFenetre then MajFenetre() end
+end
+
 -- La partie du jour d'un personnage : ses lignes, séparées par des virgules (6 × 8 lettres au plus)
 local function MessagePartie(cle, jour, secondes, lignes)
 	return ("G~%s~%s~%s~%s"):format(cle, Base36(jour), Base36(math.floor(secondes or 0)), table.concat(lignes, ","))
@@ -590,7 +729,7 @@ local function RecevoirPartie(msg, qui, moi, solo)
 		local s = Scores()
 		if not s[cle] then s[cle] = { p = points, s = secondes, l = #lignes } end
 		Noter(cle, jour, points)
-		Chrono(cle, jour, secondes)
+		Chrono(cle, jour, secondes, true)
 	elseif #lignes >= ESSAIS then
 		Jouee(cle, jour) -- perdue : elle compte dans sa moyenne
 	end
@@ -610,6 +749,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 			AnnoncerMaPartie()
 			AnnoncerMonTotal()
 			AnnoncerMesRecords()
+			AnnoncerMaSerie()
 			if qui ~= moi and (not ns.EstLeRelais or ns.EstLeRelais(qui)) then
 				-- celui qui demande a peut-être joué sur un autre PC : le relais lui rend sa partie
 				local sienne = Parties()[qui]
@@ -618,8 +758,14 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 				end
 				AnnoncerTousLesTotaux(moi)
 				AnnoncerTousLesRecords(moi)
+				AnnoncerToutesLesSeries(moi)
 			end
 		end
+		return
+	end
+	if msg:find("^D~") then
+		if qui == moi and not solo then return end
+		RecevoirSeries(msg)
 		return
 	end
 	if msg:find("^T~") then
@@ -655,7 +801,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	if not points or jour ~= Jour() then return end
 	if qui == moi and not solo then return end -- mon propre score, déjà noté
 	Noter(qui, jour, points)
-	Chrono(qui, jour, secondes)
+	Chrono(qui, jour, secondes, true)
 	local s = Scores()
 	s[qui] = { p = points, s = secondes or 0, l = lignes or ESSAIS }
 	if MajFenetre then MajFenetre() end
@@ -751,11 +897,6 @@ end
 -- L'onglet
 --------------------------------------------------------------------------------
 
-local function Secondes(n)
-	n = math.floor(n or 0)
-	if n < 60 then return ("%d s"):format(n) end
-	return ("%d min %02d s"):format(math.floor(n / 60), n % 60)
-end
 
 local function Taille()
 	local p = Charger()
@@ -786,11 +927,12 @@ local function Valider()
 		local s = Scores()
 		s[MaCle()] = { p = p.points, s = math.floor(p.secondes or 0), l = #p.lignes }
 		Noter(MaCle(), p.jour, p.points)
-		Chrono(MaCle(), p.jour, p.secondes)
+		Chrono(MaCle(), p.jour, p.secondes, true)
 		AnnoncerMonScore()
 		AnnoncerMaSemaine()
 		AnnoncerMonTotal()
 		AnnoncerMesRecords()
+		AnnoncerMaSerie()
 		if ns.Notifier then
 			ns.Notifier("motus", "WoWTUS", ("Trouvé : |cffffd100%s|r · %d points"):format(p.mot, p.points), nil,
 				function() if ns.MontrerWowtus then ns.MontrerWowtus() end end)
@@ -820,6 +962,13 @@ local function Effacer()
 	if #texte > 0 then champ:SetText(texte:sub(1, #texte - 1)) end
 end
 
+-- « · série 5 » au bout d'une ligne du classement, à partir de deux jours de suite
+local function TexteSerie(cle)
+	local s = SerieDe(Toujours()[cle])
+	if s < 2 then return "" end
+	return (" · |cffffd100série %d|r"):format(s)
+end
+
 -- Les rangées du classement : une seule liste, ou, pour les records, deux blocs chacun sous son sous-titre
 -- (les RAPIDES premières pour les plus rapides, les suivantes pour la moyenne)
 local HAUT_RAPIDES, HAUT_MOYENNE = -76, -205 -- haut de la première rangée de chaque bloc
@@ -845,19 +994,13 @@ end
 -- Les records : les RAPIDES meilleurs temps de la guilde (un par membre), puis la meilleure moyenne de points
 -- par partie jouée, défaites comprises, pour qui a joué au moins MIN_PARTIES parties
 local function RemplirRecords(cl)
-	local rapides, moyennes = {}, {}
+	local rapides, moyennes = ListeRapides(), {}
 	for cle, t in pairs(Toujours()) do
 		if type(t) == "table" then
-			if t.r then rapides[#rapides + 1] = { cle = cle, r = t.r, rj = t.rj or 0 } end
 			local n = NombreParties(t)
 			if n >= MIN_PARTIES then moyennes[#moyennes + 1] = { cle = cle, m = (t.p or 0) / n, n = n } end
 		end
 	end
-	table.sort(rapides, function(a, b)
-		if a.r ~= b.r then return a.r < b.r end
-		if a.rj ~= b.rj then return a.rj < b.rj end -- à temps égal, le premier à l'avoir fait
-		return a.cle < b.cle
-	end)
 	table.sort(moyennes, function(a, b)
 		if a.m ~= b.m then return a.m > b.m end
 		if a.n ~= b.n then return a.n > b.n end
@@ -951,7 +1094,8 @@ MajFenetre = function()
 		vue.consigne:SetText("|cffff7f7fLa liste de mots n'a pas pu être lue.|r")
 	elseif p.fini and p.gagne then
 		vue.consigne:SetText(("Mot du jour trouvé : |cffffd100%s|r en %d ligne%s et %s · |cffffd100%d points|r")
-			:format(p.mot, #p.lignes, #p.lignes > 1 and "s" or "", Secondes(p.secondes), p.points or 0))
+			:format(p.mot, #p.lignes, #p.lignes > 1 and "s" or "", Secondes(p.secondes), p.points or 0)
+			.. TexteSerie(MaCle()))
 	elseif p.fini then
 		vue.consigne:SetText(("Le mot du jour était |cffffd100%s|r. Rien marqué aujourd'hui, à demain."):format(p.mot))
 	elseif not ouvert then
@@ -1018,9 +1162,9 @@ MajFenetre = function()
 			if semaine then
 				r.detail:SetText(("%d pts · %d jour%s"):format(e.p, e.n, e.n > 1 and "s" or ""))
 			elseif toujours then
-				r.detail:SetText(("%d pts · %d mot%s"):format(e.p, e.n, e.n > 1 and "s" or ""))
+				r.detail:SetText(("%d pts · %d mot%s%s"):format(e.p, e.n, e.n > 1 and "s" or "", TexteSerie(e.cle)))
 			else
-				r.detail:SetText(("%d pts · %s · %d l."):format(e.p, Secondes(e.s), e.l or ESSAIS))
+				r.detail:SetText(("%d pts · %s · %d l.%s"):format(e.p, Secondes(e.s), e.l or ESSAIS, TexteSerie(e.cle)))
 			end
 			r:Fort(e.cle == moi)
 		end
@@ -1102,7 +1246,9 @@ local function CreerOnglet(parent)
 	cl.ongletJour = UI.Bouton(cl, "Jour", nil, 56, 20)
 	cl.ongletJour:SetPoint("TOPLEFT", cl, "TOPLEFT", 10, -32)
 	cl.ongletJour:SetScript("OnClick", function() f.mode = "jour" ; MajFenetre() end)
-	UI.Infobulle(cl.ongletJour, "Les points du mot du jour")
+	UI.Infobulle(cl.ongletJour, "Les points du mot du jour",
+		"Ceux qui ont trouvé le mot aujourd'hui, du meilleur score au moins bon. « Série 5 » veut dire que ce "
+		.. "membre a trouvé le mot cinq jours de suite.")
 	cl.ongletSemaine = UI.Bouton(cl, "Semaine", nil, 72, 20)
 	cl.ongletSemaine:SetPoint("TOPLEFT", cl.ongletJour, "TOPRIGHT", 4, 0)
 	cl.ongletSemaine:SetScript("OnClick", function() f.mode = "semaine" ; MajFenetre() end)
@@ -1266,7 +1412,7 @@ ns.DiagWowtus = function(L)
 	L(("wowtus, depuis toujours : %d membre(s) classé(s), %d points et %d mot(s) pour moi"):format(classes,
 		type(moi) == "table" and moi.p or 0, type(moi) == "table" and moi.n or 0))
 	if type(moi) == "table" then
-		L(("wowtus, mes records : %d partie(s) jouée(s), meilleur temps %s"):format(NombreParties(moi),
-			moi.r and Secondes(moi.r) or "aucun"))
+		L(("wowtus, mes records : %d partie(s) jouée(s), meilleur temps %s, série de %d jour(s)"):format(
+			NombreParties(moi), moi.r and Secondes(moi.r) or "aucun", SerieDe(moi)))
 	end
 end

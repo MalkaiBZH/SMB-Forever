@@ -5,7 +5,7 @@
 -- classement, chrono qui ne tourne qu'en vol, grille figée à l'atterrissage, remise à zéro le lendemain, et
 -- partie jouée sur un autre PC reprise (message G) au lieu d'offrir une deuxième grille, partie commencée en
 -- vol qui continue au sol, classement de toujours (message T), et records : plus rapides et meilleure
--- moyenne par partie (message M).
+-- moyenne par partie (message M), bulle de record, et séries (message D).
 -- Usage, depuis la racine du dépôt :  lua outils/essais/wowtus.lua GuildUpSMB   (code de sortie 1 si un essai rate)
 local client = dofile((arg[0]:gsub("[^/\\]*$", "")) .. "faux_client.lua")
 local ns, db, cadres = client.ns, client.db, client.cadres
@@ -538,6 +538,87 @@ Etape("records : les plus rapides et la meilleure moyenne par partie", function(
 	end
 	assert(mien, "mes records ne sont pas annoncés")
 	assert(autres, "le relais n'envoie pas les records qu'il connaît")
+end)
+
+Etape("bulle de record : un temps qui prend la tête du podium, mais pas un record relayé", function()
+	local Base36 = ns.Base36
+	local jour = math.floor(ns.Maintenant() / 86400)
+	local n = #bulles
+	-- un record ancien reçu du relais ne sonne pas, même s'il est le meilleur
+	ecouteur("GuildUpMot", ("M~Ancien2-Forever:%s:%s:%s:%s"):format(Base36(5), Base36(jour - 20), Base36(1),
+		Base36(jour - 20)), "GUILD", "Autre-Forever")
+	assert(#bulles == n, "un record relayé a fait sonner une bulle")
+	-- un temps lent ne sonne pas
+	ecouteur("GuildUpMot", ("S~%s~%s~%s~%s"):format(Base36(jour), Base36(150), Base36(500), Base36(6)),
+		"GUILD", "Lent-Forever")
+	assert(#bulles == n, "un temps lent a fait sonner une bulle")
+	-- un temps de 0 s, joué aujourd'hui, prend la 1re place
+	ecouteur("GuildUpMot", ("S~%s~%s~%s~%s"):format(Base36(jour), Base36(500), Base36(0), Base36(1)),
+		"GUILD", "Fusee-Forever")
+	local b = bulles[#bulles]
+	assert(#bulles == n + 1 and b.titre == "WoWTUS", "pas de bulle pour le nouveau record")
+	assert(b.texte:find("Fusee") and b.texte:find("record"), "bulle inattendue : " .. b.texte)
+	-- le même score reçu une deuxième fois (par la partie du jour) ne sonne pas deux fois
+	ecouteur("GuildUpMot", ("S~%s~%s~%s~%s"):format(Base36(jour), Base36(500), Base36(0), Base36(1)),
+		"GUILD", "Fusee-Forever")
+	assert(#bulles == n + 1, "le même record a sonné deux fois")
+end)
+
+Etape("séries : jours de suite avec le mot trouvé", function()
+	local Base36 = ns.Base36
+	local tous = db.motus.toujours
+	local jour = math.floor(ns.Maintenant() / 86400)
+	-- une série reçue s'affiche au classement de toujours
+	ecouteur("GuildUpMot", ("D~Ronan-Forever:%s:%s,Vieux-Forever:%s:%s"):format(Base36(5), Base36(jour),
+		Base36(9), Base36(jour - 5)), "GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].s == 5, "la série reçue n'est pas gardée")
+	-- une série plus courte du même jour ne défait rien
+	ecouteur("GuildUpMot", ("D~Ronan-Forever:%s:%s"):format(Base36(2), Base36(jour)), "GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].s == 5, "une série plus courte a écrasé la bonne")
+	local bT = onglet.carteClassement.ongletToujours
+	bT.__scripts.OnClick(bT)
+	local ronan, vieux
+	for i = 1, 12 do
+		local r = onglet.rangs[i]
+		if r.__montre and r.nom.__texte:find("Ronan") then ronan = r.detail.__texte end
+		if r.__montre and r.nom.__texte:find("Vieux") then vieux = r.detail.__texte end
+	end
+	assert(ronan and ronan:find("série 5"), "la série de Ronan n'est pas affichée : " .. tostring(ronan))
+	assert(vieux and not vieux:find("série"), "une série éteinte (il y a 5 jours) est affichée : " .. tostring(vieux))
+	-- ma série part à la connexion d'un membre, avec celles que le relais connaît
+	local n = #envoyes
+	ecouteur("GuildUpMot", "Q", "GUILD", "Autre-Forever")
+	local relaye = false
+	for i = n + 1, #envoyes do
+		if envoyes[i]:find("^D~") then
+			assert(#envoyes[i] <= 255, "message trop long")
+			if envoyes[i]:find("Ronan%-Forever:") then relaye = true end
+			assert(not envoyes[i]:find("Vieux%-Forever:"), "une série éteinte circule encore")
+		end
+	end
+	assert(relaye, "le relais n'envoie pas les séries vivantes")
+	-- la série se compte toute seule : deux jours de suite, puis un jour sauté
+	local function Gagne(j)
+		ecouteur("GuildUpMot", ("S~%s~%s~%s~%s"):format(Base36(j), Base36(300), Base36(60), Base36(3)),
+			"GUILD", "Suivi-Forever")
+	end
+	Gagne(jour)
+	assert(tous["Suivi-Forever"].s == 1, "première série : " .. tostring(tous["Suivi-Forever"].s))
+	client.Avancer(86400)
+	Gagne(jour + 1)
+	assert(tous["Suivi-Forever"].s == 2, "deux jours de suite : " .. tostring(tous["Suivi-Forever"].s))
+	client.Avancer(2 * 86400)
+	onglet.Maj()
+	for i = 1, 12 do
+		local r = onglet.rangs[i]
+		if r.__montre and r.nom.__texte:find("Suivi") then
+			assert(not r.detail.__texte:find("série"), "une série d'il y a deux jours est encore affichée")
+		end
+	end
+	Gagne(jour + 3)
+	assert(tous["Suivi-Forever"].s == 1, "un jour sauté n'a pas remis la série à 1 : " .. tostring(tous["Suivi-Forever"].s))
+	local bJour = onglet.carteClassement.ongletJour
+	bJour.__scripts.OnClick(bJour)
 end)
 
 Etape("le diagnostic parle", function()
