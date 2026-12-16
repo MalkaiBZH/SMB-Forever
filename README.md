@@ -236,20 +236,21 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
     combat. « J'arrive ! », sur la table, prévient celui qui a appelé, et la table affiche qui est en route. Un
     appel toutes les 2 minutes au plus ; la bulle se coupe avec la case « Jeux » des notifications. Son de l'appel :
     `media/TheHordeFlagIsTaken.mp3` (sans ce fichier, le son discret des bulles).
-  - *WoWTUS* (`/smb wowtus`, ou `/smb motus`) : un mot à trouver chaque jour, le même pour toute la guilde — mais **seulement en
-    vol**. Prends un griffon et le mot du jour t'attend pendant le trajet ; au sol, la grille est fermée, et
-    rien d'autre qu'un vrai vol ne l'ouvre (ni un charme, ni une cinématique). Sa
+  - *WoWTUS* (`/smb wowtus`, ou `/smb motus`) : un mot à trouver chaque jour, le même pour toute la guilde — mais **à commencer en
+    vol**. Prends un griffon et le mot du jour t'attend pendant le trajet ; au sol, une partie pas encore
+    commencée reste fermée, et rien d'autre qu'un vrai vol ne l'ouvre (ni un charme, ni une cinématique). Sa
     longueur tourne de 5 à 8 lettres selon le jour, la première lettre est donnée et six lignes sont offertes.
     Or : bonne lettre, bonne place. Bronze : bonne lettre, mauvaise place. Sombre : lettre absente. Les lettres
     en double sont comptées juste, comme au Motus de la télé. On tape au clavier ou on clique les touches à
     l'écran, qui se colorent de ce qu'on a appris ; n'importe quelle suite de lettres est acceptée comme
     proposition. Les points du jour récompensent la vitesse : 100 de base, un point par seconde gagnée (180 au
     plus), 25 par ligne dont on n'a pas eu besoin, 20 par lettre au-delà de cinq ; rien si le mot n'est pas
-    trouvé. Le chrono ne tourne qu'en vol, la page ouverte : si on atterrit avant d'avoir trouvé, la grille se
-    fige et reprend au vol suivant du même jour. À droite, deux classements : celui **du jour** (points, temps
-    et nombre de lignes de chacun) et celui **de la semaine**, qui additionne les points de chaque jour joué
-    depuis lundi et repart à zéro le lundi suivant. Les totaux de la semaine circulent dans la guilde, donc le
-    classement se remplit même pour les jours où on n'était pas connecté. Un seul mot par jour, même sur deux
+    trouvé. Le chrono tourne la page ouverte : une partie commencée en vol ne s'arrête pas à l'atterrissage, on
+    la finit au sol. À droite, trois classements : celui **du jour** (points, temps et nombre de lignes de
+    chacun), celui **de la semaine**, qui additionne les points de chaque jour joué depuis lundi et repart à
+    zéro le lundi suivant, et celui **de toujours**, le total de chacun depuis qu'il joue, avec le nombre de
+    mots trouvés, qui ne repart jamais à zéro. Ces totaux circulent dans la guilde, donc les classements se
+    remplissent même pour les jours où on n'était pas connecté. Un seul mot par jour, même sur deux
     PC : chaque ligne jouée est gardée par les membres connectés, qui la rendent à ton personnage quand il se
     connecte ailleurs. Les 1 318 mots viennent des noms français du jeu. La bulle du décollage se coupe avec la case
     « WoWTUS » des notifications.

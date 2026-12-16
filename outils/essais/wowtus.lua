@@ -3,7 +3,8 @@
 -- identique pour tout le monde, grille fermée au sol, bulle au décollage, saisie, couleurs d'une proposition
 -- (lettres en double comprises), victoire et points, message envoyé à la guilde, score reçu d'un membre,
 -- classement, chrono qui ne tourne qu'en vol, grille figée à l'atterrissage, remise à zéro le lendemain, et
--- partie jouée sur un autre PC reprise (message G) au lieu d'offrir une deuxième grille.
+-- partie jouée sur un autre PC reprise (message G) au lieu d'offrir une deuxième grille, partie commencée en
+-- vol qui continue au sol, et classement de toujours (message T).
 -- Usage, depuis la racine du dépôt :  lua outils/essais/wowtus.lua GuildUpSMB   (code de sortie 1 si un essai rate)
 local client = dofile((arg[0]:gsub("[^/\\]*$", "")) .. "faux_client.lua")
 local ns, db, cadres = client.ns, client.db, client.cadres
@@ -370,6 +371,95 @@ Etape("la partie d'un camarade est gardée et lui est rendue à sa connexion", f
 	assert(sienne, "le relais ne rend pas sa partie au camarade")
 	assert(mienne, "ma partie n'est pas annoncée sur un « Q »")
 	assert(#sienne <= 255 and #mienne <= 255, "message trop long")
+end)
+
+Etape("une partie commencée en vol continue après l'atterrissage", function()
+	client.Avancer(86400)
+	surLeVol = false
+	OnUpdate(ev, 1)
+	onglet.Maj()
+	local p = db.motus.partie
+	assert(#p.lignes == 0 and not p.commencee, "la partie du jour devrait être neuve")
+	assert(onglet.clavier.__montre == false, "une partie pas commencée s'ouvre au sol")
+	-- au sol, le chrono ne la commence pas
+	for _ = 1, 4 do OnUpdate(ev, 0.5) end
+	assert(p.secondes == 0 and not p.commencee, "la partie a commencé au sol")
+	-- décollage : le chrono tourne, la partie est commencée
+	surLeVol = true
+	for _ = 1, 4 do OnUpdate(ev, 0.5) end
+	assert(p.commencee == true, "la partie n'est pas marquée commencée en vol")
+	-- atterrissage : la grille reste ouverte et le chrono continue
+	surLeVol = false
+	OnUpdate(ev, 1)
+	assert(onglet.clavier.__montre == true, "le clavier disparaît à l'atterrissage")
+	assert(onglet.grille.__montre == true, "la grille disparaît à l'atterrissage")
+	assert(onglet.consigne.__texte:find("continue au sol"), "la consigne ne dit pas que la partie continue : "
+		.. onglet.consigne.__texte)
+	local avant = p.secondes
+	for _ = 1, 4 do OnUpdate(ev, 0.5) end
+	assert(p.secondes > avant, "le chrono s'arrête au sol")
+	-- et on joue au sol jusqu'au bout
+	local faux = p.mot:sub(1, 1) .. ("Z"):rep(#p.mot - 1)
+	if faux == p.mot then faux = p.mot:sub(1, 1) .. ("B"):rep(#p.mot - 1) end
+	Proposer(faux)
+	assert(#p.lignes == 1, "une ligne jouée au sol a été refusée")
+	Proposer(p.mot)
+	assert(p.fini == true and p.gagne == true, "la victoire au sol n'a pas été vue")
+	assert(onglet.clavier.__montre == false, "le clavier reste après la victoire")
+	-- le lendemain, au sol, la nouvelle partie reste fermée
+	client.Avancer(86400)
+	OnUpdate(ev, 1)
+	onglet.Maj()
+	assert(onglet.clavier.__montre == false, "la partie du lendemain s'ouvre au sol")
+end)
+
+Etape("classement de toujours : les points s'additionnent sans jamais repartir à zéro", function()
+	local Base36 = ns.Base36
+	local tous = db.motus.toujours
+	assert(type(tous) == "table", "pas de total de toujours")
+	local moi = tous["Miko-Forever"]
+	assert(moi and moi.p > 0 and moi.n >= 1, "mes mots trouvés ne sont pas comptés")
+	-- un score reçu deux fois le même jour ne compte qu'une fois
+	local jour = math.floor(ns.Maintenant() / 86400)
+	local avant = tous["Ronan-Forever"] and tous["Ronan-Forever"].p or 0
+	local S = ("S~%s~%s~%s~%s"):format(Base36(jour), Base36(200), Base36(30), Base36(3))
+	ecouteur("GuildUpMot", S, "GUILD", "Ronan-Forever")
+	ecouteur("GuildUpMot", S, "GUILD", "Ronan-Forever")
+	assert(tous["Ronan-Forever"].p == avant + 200, ("total %d, attendu %d"):format(tous["Ronan-Forever"].p, avant + 200))
+	-- un total plus grand reçu l'emporte, un plus petit ne défait rien
+	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s,Vieux-Forever:%s:%s:%s"):format(Base36(9000), Base36(40),
+		Base36(jour), Base36(5000), Base36(25), Base36(jour - 300)), "GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].p == 9000, "le total plus grand n'a pas été pris")
+	assert(tous["Vieux-Forever"] and tous["Vieux-Forever"].n == 25, "le total d'un ancien n'est pas gardé")
+	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s"):format(Base36(10), Base36(1), Base36(jour)), "GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].p == 9000, "un total plus petit a écrasé le bon")
+	-- l'onglet Toujours
+	local b = onglet.carteClassement.ongletToujours
+	b.__scripts.OnClick(b)
+	assert(onglet.carteClassement.titre.__texte:find("toujours"), "le titre ne passe pas à toujours")
+	assert(onglet.rangs[1].nom.__texte:find("Ronan"), "mauvais premier : " .. onglet.rangs[1].nom.__texte)
+	assert(onglet.rangs[1].detail.__texte:find("9000") and onglet.rangs[1].detail.__texte:find("40 mots"),
+		"détail inattendu : " .. onglet.rangs[1].detail.__texte)
+	local vieux = false
+	for i = 1, 12 do
+		if onglet.rangs[i].__montre and onglet.rangs[i].nom.__texte:find("Vieux") then vieux = true end
+	end
+	assert(vieux, "un ancien de plus de deux semaines manque au classement de toujours")
+	local bJour = onglet.carteClassement.ongletJour
+	bJour.__scripts.OnClick(bJour)
+	-- à la connexion d'un membre, le relais envoie les totaux qu'il connaît, et chacun le sien
+	local n = #envoyes
+	ecouteur("GuildUpMot", "Q", "GUILD", "Ronan-Forever")
+	local mien, autres = false, false
+	for i = n + 1, #envoyes do
+		if envoyes[i]:find("^T~") then
+			assert(#envoyes[i] <= 255, "message trop long")
+			if envoyes[i]:find("Miko%-Forever:") then mien = true end
+			if envoyes[i]:find("Vieux%-Forever:") then autres = true end
+		end
+	end
+	assert(mien, "mon total n'est pas annoncé")
+	assert(autres, "le relais n'envoie pas les totaux qu'il connaît")
 end)
 
 Etape("le diagnostic parle", function()

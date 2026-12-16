@@ -13,22 +13,26 @@
 -- N'importe quelle suite de lettres est acceptée comme proposition : l'addon ne connaît que 1 300 mots et
 -- refuser tout le reste rendrait le jeu pénible.
 --
--- On ne joue qu'en vol, sur un griffon ou un hippogriffe : au sol la grille est fermée. Tout passe par
--- SurLeVol(), et une seule ligne du fichier ajoute une proposition à la partie (dans Valider) : elle est
--- derrière ce test, comme la frappe des lettres. Le vol est lu par UnitOnTaxi (appel protégé : rien ne dit
--- que le client Forever l'ait) ; à défaut, PLAYER_CONTROL_LOST ne suffit pas — il part aussi sur un charme,
--- une cinématique ou certains étourdissements — et le repli exige en plus qu'une carte des vols ait été
--- ouverte ou fermée dans les DELAI_TAXI secondes d'avant, donc qu'on vienne de payer un trajet.
--- Le chrono ne tourne que pendant le vol, l'onglet ouvert : à l'atterrissage la grille se fige et reprend
--- au vol suivant du même jour, sinon un vol court condamnerait la partie. Une bulle (catégorie « motus »,
--- affichée « WoWTUS » dans les options)
--- propose le mot du jour au décollage, une fois par vol, et seulement s'il reste à trouver.
+-- La partie se commence en vol, sur un griffon ou un hippogriffe : au sol, une partie pas encore commencée
+-- reste fermée. Tout passe par Ouvert(), et une seule ligne du fichier ajoute une proposition à la partie
+-- (dans Valider) : elle est derrière ce test, comme la frappe des lettres. Le vol est lu par SurLeVol(), par
+-- UnitOnTaxi (appel protégé : rien ne dit que le client Forever l'ait) ; à défaut, PLAYER_CONTROL_LOST ne
+-- suffit pas — il part aussi sur un charme, une cinématique ou certains étourdissements — et le repli exige
+-- en plus qu'une carte des vols ait été ouverte ou fermée dans les DELAI_TAXI secondes d'avant, donc qu'on
+-- vienne de payer un trajet.
+-- Une partie est commencée (partie.commencee) dès que son chrono a tourné en vol, l'onglet ouvert, ou
+-- qu'elle a une ligne jouée. Depuis la 7.13.0, elle reste alors ouverte après l'atterrissage, jusqu'au mot
+-- trouvé ou perdu (ou jusqu'au lendemain) : le chrono continue, l'onglet ouvert, même au sol. Une bulle
+-- (catégorie « motus », affichée « WoWTUS » dans les options) propose le mot du jour au décollage, une fois
+-- par vol, et seulement s'il reste à trouver.
 --
 -- Les points du jour : 100 de base, plus une seconde gagnée = un point (180 au plus), plus 25 par ligne
--- laissée, plus 20 par lettre au-delà de cinq. Rien du tout si le mot n'est pas trouvé. Deux classements :
--- celui du jour, et celui de la semaine, qui additionne les points de chaque jour joué depuis lundi et
+-- laissée, plus 20 par lettre au-delà de cinq. Rien du tout si le mot n'est pas trouvé. Trois classements :
+-- celui du jour ; celui de la semaine, qui additionne les points de chaque jour joué depuis lundi et
 -- repart à zéro le lundi suivant (le jour 0, 1er janvier 1970, était un jeudi : d'où le décalage de 3 dans
--- Lundi()).
+-- Lundi()) ; et celui de toujours (7.13.0), le total de chacun depuis qu'il joue, jamais oublié
+-- (GuildUpDB.motus.toujours[clé] = { p = points, n = mots trouvés, d = dernier jour compté }). Ce total
+-- démarre avec les JOURS_GARDES jours déjà dans l'historique ; un jour n'y est compté qu'une fois (d).
 --
 -- Réseau (canal GUILD, préfixe "GuildUpMot") :
 --   S~jour~points~secondes~lignes   mon score du jour (nombres en base 36)
@@ -36,8 +40,11 @@
 --                                   joué) : le classement de la semaine se remplit même chez ceux qui
 --                                   n'étaient pas connectés les jours d'avant
 --   G~clé~jour~secondes~ESSAI1,ESSAI2…  la partie du jour d'un personnage, lignes jouées comprises (7.12.1)
---   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H et G, et le
---                                   relais (ns.EstLeRelais) renvoie en plus la partie de celui qui demande
+--   T~clé:points:mots:jour,…        totaux de toujours (7.13.0), plusieurs membres par message ; on garde
+--                                   le plus grand total reçu pour chacun
+--   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G et T (le
+--                                   mien), et le relais (ns.EstLeRelais) renvoie en plus la partie de celui
+--                                   qui demande et tous les totaux de toujours qu'il connaît
 -- Ma partie : GuildUpDB.motus.partie, commune aux personnages du compte (comme le WoWdex). Les scores du
 -- jour : GuildUpDB.motus.guilde, oubliés dès que le jour change. Les points jour par jour de chacun :
 -- GuildUpDB.motus.histo[clé][jour], oubliés au bout de JOURS_GARDES jours.
@@ -206,11 +213,47 @@ local function Histo()
 	return coffre.histo
 end
 
+local Compter -- (plus bas) le total de toujours
+
+-- Tout score noté, le mien comme ceux reçus, compte aussi pour le total de toujours
 local function Noter(cle, jour, points)
 	if not (cle and jour and points) or points <= 0 then return end
 	local h = Histo()
 	h[cle] = h[cle] or {}
 	if not h[cle][jour] or points > h[cle][jour] then h[cle][jour] = points end
+	Compter(cle, jour, points)
+end
+
+-- Le total de toujours de chacun : GuildUpDB.motus.toujours[clé] = { p = points, n = mots trouvés, d = dernier
+-- jour compté }. À sa création (7.13.0), il part de ce que l'historique garde encore (JOURS_GARDES jours).
+local function Toujours()
+	local coffre = Coffre()
+	if not coffre then return {} end
+	if type(coffre.toujours) ~= "table" then
+		coffre.toujours = {}
+		for cle, jours in pairs(Histo()) do
+			local t = { p = 0, n = 0, d = 0 }
+			for j, p in pairs(jours) do
+				if type(p) == "number" and p > 0 then
+					t.p, t.n = t.p + p, t.n + 1
+					if j > t.d then t.d = j end
+				end
+			end
+			if t.p > 0 then coffre.toujours[cle] = t end
+		end
+	end
+	return coffre.toujours
+end
+
+-- Un mot trouvé, ajouté au total de toujours, une seule fois par jour (on ne remonte jamais avant le
+-- dernier jour compté : un total plus complet arrive de toute façon par le message T)
+Compter = function(cle, jour, points)
+	if not (cle and jour and points) or points <= 0 then return end
+	local tous = Toujours()
+	local t = tous[cle]
+	if type(t) ~= "table" then t = { p = 0, n = 0, d = 0 } ; tous[cle] = t end
+	if jour <= (t.d or 0) then return end
+	t.p, t.n, t.d = (t.p or 0) + points, (t.n or 0) + 1, jour
 end
 
 -- Total de la semaine en cours (lundi → aujourd'hui) pour chaque membre, avec le nombre de jours joués
@@ -303,9 +346,16 @@ local function AJouer()
 	return p.mot ~= nil and not p.fini
 end
 
+-- La grille s'ouvre en vol, et reste ouverte au sol pour une partie commencée en vol
+local function Ouvert(p)
+	p = p or Charger()
+	if SurLeVol() then return true end
+	return (p and (p.commencee or (type(p.lignes) == "table" and #p.lignes > 0))) and true or false
+end
+
 -- Pour la pastille de la page Jeux (GuildUp_Interface.lua)
 ns.WowtusEnAttente = function()
-	return (SurLeVol() and AJouer()) and 1 or 0
+	return (Ouvert() and AJouer()) and 1 or 0
 end
 
 --------------------------------------------------------------------------------
@@ -335,6 +385,48 @@ local function AnnoncerMaSemaine()
 	end
 	if rien then return end
 	ns.EnvoyerAddon(PREFIXE, table.concat(bouts, "~"), "GUILD")
+end
+
+-- Les totaux de toujours : « clé:points:mots:dernier jour », plusieurs par message
+local function EntreeTotal(cle, t)
+	return ("%s:%s:%s:%s"):format(cle, Base36(t.p or 0), Base36(t.n or 0), Base36(t.d or 0))
+end
+
+local function EnvoyerTotaux(entrees)
+	if #entrees == 0 or not ns.EnvoyerAddon then return end
+	local morceaux = ns.Morceaux and ns.Morceaux(entrees, 200) or { table.concat(entrees, ",") }
+	for _, m in ipairs(morceaux) do ns.EnvoyerAddon(PREFIXE, "T~" .. m, "GUILD") end
+end
+
+local function AnnoncerMonTotal()
+	local t = Toujours()[MaCle()]
+	if type(t) == "table" and (t.p or 0) > 0 then EnvoyerTotaux({ EntreeTotal(MaCle(), t) }) end
+end
+
+-- Le relais, à la connexion d'un membre : tous les totaux qu'il connaît, pour que le classement de
+-- toujours se remplisse aussi des membres qui ne sont pas connectés
+local function AnnoncerTousLesTotaux(sauf)
+	local entrees = {}
+	for cle, t in pairs(Toujours()) do
+		if cle ~= sauf and type(t) == "table" and (t.p or 0) > 0 then entrees[#entrees + 1] = EntreeTotal(cle, t) end
+	end
+	table.sort(entrees)
+	EnvoyerTotaux(entrees)
+end
+
+-- Pour chacun, le plus grand total reçu l'emporte : c'est le plus complet (y compris le mien, joué sur un
+-- autre PC)
+local function RecevoirTotaux(msg)
+	local tous = Toujours()
+	for entree in msg:sub(3):gmatch("[^,]+") do
+		local cle, p, n, d = entree:match("^([^:~]+):(%w+):(%w+):(%w+)$")
+		p, n, d = tonumber(p or "", 36), tonumber(n or "", 36), tonumber(d or "", 36)
+		if cle and p and n and d and p > 0 then
+			local t = tous[cle]
+			if type(t) ~= "table" or p > (t.p or 0) then tous[cle] = { p = p, n = n, d = d } end
+		end
+	end
+	if MajFenetre then MajFenetre() end
 end
 
 -- La partie du jour d'un personnage : ses lignes, séparées par des virgules (6 × 8 lettres au plus)
@@ -419,13 +511,21 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 			AnnoncerMonScore()
 			AnnoncerMaSemaine()
 			AnnoncerMaPartie()
-			-- celui qui demande a peut-être joué sur un autre PC : le relais lui rend sa partie
-			local sienne = Parties()[qui]
-			if qui ~= moi and type(sienne) == "table" and type(sienne.l) == "table" and #sienne.l > 0
-				and (not ns.EstLeRelais or ns.EstLeRelais(qui)) and ns.EnvoyerAddon then
-				ns.EnvoyerAddon(PREFIXE, MessagePartie(qui, Jour(), sienne.s, sienne.l), "GUILD")
+			AnnoncerMonTotal()
+			if qui ~= moi and (not ns.EstLeRelais or ns.EstLeRelais(qui)) then
+				-- celui qui demande a peut-être joué sur un autre PC : le relais lui rend sa partie
+				local sienne = Parties()[qui]
+				if type(sienne) == "table" and type(sienne.l) == "table" and #sienne.l > 0 and ns.EnvoyerAddon then
+					ns.EnvoyerAddon(PREFIXE, MessagePartie(qui, Jour(), sienne.s, sienne.l), "GUILD")
+				end
+				AnnoncerTousLesTotaux(moi)
 			end
 		end
+		return
+	end
+	if msg:find("^T~") then
+		if qui == moi and not solo then return end -- mes propres totaux, déjà rangés
+		RecevoirTotaux(msg)
 		return
 	end
 	if msg:find("^G~") then
@@ -566,7 +666,7 @@ end
 
 local function Valider()
 	local p = Charger()
-	if not (p and p.mot) or p.fini or not SurLeVol() then return end
+	if not (p and p.mot) or p.fini or not Ouvert(p) then return end
 	local essai = EnCours(p)
 	if #essai ~= #p.mot then
 		if ns.Erreur then ns.Erreur(("Il faut %d lettres."):format(#p.mot)) end
@@ -583,6 +683,7 @@ local function Valider()
 		Noter(MaCle(), p.jour, p.points)
 		AnnoncerMonScore()
 		AnnoncerMaSemaine()
+		AnnoncerMonTotal()
 		if ns.Notifier then
 			ns.Notifier("motus", "WoWTUS", ("Trouvé : |cffffd100%s|r · %d points"):format(p.mot, p.points), nil,
 				function() if ns.MontrerWowtus then ns.MontrerWowtus() end end)
@@ -595,7 +696,7 @@ end
 
 local function Taper(lettre)
 	local p = Charger()
-	if not (p and p.mot) or p.fini or not SurLeVol() then return end
+	if not (p and p.mot) or p.fini or not Ouvert(p) then return end
 	local champ = vue and vue.champ
 	if not champ then return end
 	local texte = champ:GetText() or ""
@@ -615,8 +716,8 @@ MajFenetre = function()
 	local UI, c = ns.UI, Couleurs()
 	local p = Charger()
 	local taille = (p.mot and #p.mot) or MINI
-	local enVol, aJouer = SurLeVol(), AJouer()
-	local jouable = enVol and aJouer
+	local ouvert, aJouer = Ouvert(p), AJouer()
+	local jouable = ouvert and aJouer
 
 	-- la grille : les lignes jouées, la ligne en cours, le reste vide
 	local encours = jouable and EnCours(p) or ""
@@ -661,7 +762,7 @@ MajFenetre = function()
 		end
 	end
 	vue.clavier:SetShown(jouable)
-	vue.grille:SetShown((enVol or p.fini) and true or false)
+	vue.grille:SetShown((ouvert or p.fini) and true or false)
 
 	-- le bandeau du haut : la consigne, le chrono
 	if p.mot == nil then
@@ -671,23 +772,34 @@ MajFenetre = function()
 			:format(p.mot, #p.lignes, #p.lignes > 1 and "s" or "", Secondes(p.secondes), p.points or 0))
 	elseif p.fini then
 		vue.consigne:SetText(("Le mot du jour était |cffffd100%s|r. Rien marqué aujourd'hui, à demain."):format(p.mot))
-	elseif not enVol then
-		vue.consigne:SetText("|cfff1cf6bLe WoWTUS ne s'ouvre qu'en vol.|r Prends un griffon : le mot du jour t'attend pendant le trajet.")
+	elseif not ouvert then
+		vue.consigne:SetText("|cfff1cf6bLe WoWTUS se commence en vol.|r Prends un griffon : le mot du jour t'attend pendant le trajet, et ta partie continue après l'atterrissage.")
 	else
-		vue.consigne:SetText(("%d lettres, %d ligne%s · la première lettre est donnée · |cffffd100%s|r")
-			:format(taille, ESSAIS - #p.lignes, (ESSAIS - #p.lignes) > 1 and "s restantes" or " restante",
+		vue.consigne:SetText(("%s%d lettres, %d ligne%s · la première lettre est donnée · |cffffd100%s|r")
+			:format(SurLeVol() and "" or "Tu as commencé en vol, ta partie continue au sol. ",
+				taille, ESSAIS - #p.lignes, (ESSAIS - #p.lignes) > 1 and "s restantes" or " restante",
 				Secondes(p.secondes)))
 	end
 	vue.aide:SetShown(jouable and not vue.champ:HasFocus())
 
-	-- le classement, du jour ou de la semaine
-	local cl, semaine = vue.carteClassement, vue.mode == "semaine"
+	-- le classement, du jour, de la semaine ou de toujours
+	local cl, mode = vue.carteClassement, vue.mode
+	local semaine, toujours = mode == "semaine", mode == "toujours"
 	local liste = {}
-	if semaine then
-		liste = TotauxSemaine()
+	if semaine or toujours then
+		if semaine then
+			liste = TotauxSemaine()
+		else
+			for cle, t in pairs(Toujours()) do
+				if type(t) == "table" and (t.p or 0) > 0 then
+					liste[#liste + 1] = { cle = cle, p = t.p, n = t.n or 0 }
+				end
+			end
+		end
 		table.sort(liste, function(a, b)
 			if a.p ~= b.p then return a.p > b.p end
-			return (a.n or 0) > (b.n or 0)
+			if (a.n or 0) ~= (b.n or 0) then return (a.n or 0) > (b.n or 0) end
+			return a.cle < b.cle
 		end)
 	else
 		for cle, s in pairs(Scores()) do
@@ -700,9 +812,11 @@ MajFenetre = function()
 			return (a.s or 0) < (b.s or 0)
 		end)
 	end
-	cl.titre:SetText(semaine and "Classement de la semaine" or "Classement du jour")
-	for _, b in ipairs({ cl.ongletJour, cl.ongletSemaine }) do
-		local actif = (b == (semaine and cl.ongletSemaine or cl.ongletJour))
+	cl.titre:SetText(toujours and "Classement de toujours" or semaine and "Classement de la semaine"
+		or "Classement du jour")
+	local choisi = toujours and cl.ongletToujours or semaine and cl.ongletSemaine or cl.ongletJour
+	for _, b in ipairs({ cl.ongletJour, cl.ongletSemaine, cl.ongletToujours }) do
+		local actif = (b == choisi)
 		b.texte:SetTextColor(actif and c.ors[1] or c.gris[1], actif and c.ors[2] or c.gris[2],
 			actif and c.ors[3] or c.gris[3])
 		b:SetAlpha(actif and 1 or 0.65)
@@ -715,6 +829,8 @@ MajFenetre = function()
 			r.nom:SetText(("%d. %s"):format(i, NomJoueur(e.cle)))
 			if semaine then
 				r.detail:SetText(("%d pts · %d jour%s"):format(e.p, e.n, e.n > 1 and "s" or ""))
+			elseif toujours then
+				r.detail:SetText(("%d pts · %d mot%s"):format(e.p, e.n, e.n > 1 and "s" or ""))
 			else
 				r.detail:SetText(("%d pts · %s · %d l."):format(e.p, Secondes(e.s), e.l or ESSAIS))
 			end
@@ -722,7 +838,8 @@ MajFenetre = function()
 		end
 	end
 	cl.aucun:SetText(#liste > 0 and "" or
-		(semaine and "Aucun point marqué cette semaine." or "Personne n'a encore trouvé le mot du jour."))
+		(toujours and "Personne n'a encore marqué de points." or semaine and "Aucun point marqué cette semaine."
+			or "Personne n'a encore trouvé le mot du jour."))
 	cl.compte:SetText(#liste > 0 and ("%d"):format(#liste) or "")
 end
 
@@ -746,7 +863,8 @@ local function CreerOnglet(parent)
 	survolTitre:SetSize(170, 20)
 	survolTitre:SetPoint("TOPLEFT", carte, "TOPLEFT", 12, -10)
 	UI.Infobulle(survolTitre, "WoWTUS de la guilde",
-		"Un mot par jour, le même pour toute la guilde, et seulement en vol. Or : bonne lettre bien placée. "
+		"Un mot par jour, le même pour toute la guilde. La partie se commence en vol, puis continue après "
+		.. "l'atterrissage. Or : bonne lettre bien placée. "
 		.. "Bronze : bonne lettre, mauvaise place. Les points montent quand tu trouves vite et en peu de lignes.")
 
 	f.consigne = UI.Texte(carte, "GameFontHighlight", UI.C.gris)
@@ -787,21 +905,27 @@ local function CreerOnglet(parent)
 	f.clavier = CreerClavier(carte, Taper, Effacer, Valider)
 	f.clavier:SetPoint("BOTTOM", carte, "BOTTOM", 0, 16)
 
-	-- le classement, à droite : deux onglets, le jour et la semaine
+	-- le classement, à droite : trois onglets, le jour, la semaine et toujours
 	local cl = UI.Carte(f, "Classement du jour")
 	cl:SetPoint("TOPLEFT", carte, "TOPRIGHT", 12, 0)
 	cl:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 	f.carteClassement = cl
 	f.mode = "jour"
-	cl.ongletJour = UI.Bouton(cl, "Jour", nil, 74, 20)
+	cl.ongletJour = UI.Bouton(cl, "Jour", nil, 64, 20)
 	cl.ongletJour:SetPoint("TOPLEFT", cl, "TOPLEFT", 10, -32)
 	cl.ongletJour:SetScript("OnClick", function() f.mode = "jour" ; MajFenetre() end)
 	UI.Infobulle(cl.ongletJour, "Les points du mot du jour")
-	cl.ongletSemaine = UI.Bouton(cl, "Semaine", nil, 82, 20)
+	cl.ongletSemaine = UI.Bouton(cl, "Semaine", nil, 78, 20)
 	cl.ongletSemaine:SetPoint("TOPLEFT", cl.ongletJour, "TOPRIGHT", 4, 0)
 	cl.ongletSemaine:SetScript("OnClick", function() f.mode = "semaine" ; MajFenetre() end)
 	UI.Infobulle(cl.ongletSemaine, "Le total depuis lundi",
 		"Les points de chaque jour joué depuis lundi, additionnés. La semaine repart à zéro le lundi.")
+	cl.ongletToujours = UI.Bouton(cl, "Toujours", nil, 78, 20)
+	cl.ongletToujours:SetPoint("TOPLEFT", cl.ongletSemaine, "TOPRIGHT", 4, 0)
+	cl.ongletToujours:SetScript("OnClick", function() f.mode = "toujours" ; MajFenetre() end)
+	UI.Infobulle(cl.ongletToujours, "Le total depuis toujours",
+		"Tous les points marqués par chacun depuis qu'il joue au WoWTUS, et le nombre de mots trouvés. "
+		.. "Ce total ne repart jamais à zéro.")
 	cl.aucun = UI.Texte(cl, "GameFontHighlight", UI.C.gris)
 	cl.aucun:SetPoint("TOPLEFT", cl, "TOPLEFT", 14, -62)
 	cl.aucun:SetPoint("RIGHT", cl, "RIGHT", -14, 0)
@@ -822,7 +946,7 @@ local function CreerOnglet(parent)
 	f:SetScript("OnShow", function()
 		Charger()
 		if ns.EnvoyerAddon then ns.EnvoyerAddon(PREFIXE, "Q", "GUILD") end
-		if SurLeVol() and AJouer() then champ:SetFocus() end
+		if Ouvert() and AJouer() then champ:SetFocus() end
 		MajFenetre()
 	end)
 	f:SetScript("OnHide", function() champ:ClearFocus() end)
@@ -854,17 +978,24 @@ end
 
 local function Atterrir()
 	bulleFaite = false
-	if vue and vue.champ then vue.champ:ClearFocus() end
+	-- une partie commencée en vol continue au sol : on garde la frappe au clavier
+	if vue and vue.champ and not (AJouer() and Ouvert()) then vue.champ:ClearFocus() end
 end
 
 -- Le décollage et l'atterrissage sont guettés ici et pas seulement par les évènements : rien ne garantit
 -- que PLAYER_CONTROL_LOST parte au griffon sur ce client, alors qu'UnitOnTaxi, lui, se relit quand on veut.
+-- Le chrono tourne l'onglet ouvert, en vol, ou au sol pour une partie commencée en vol ; une partie est
+-- commencée dès que son chrono a tourné une fois en vol.
 local volAvant, tic = false, 0
 ev:SetScript("OnUpdate", function(_, ecoule)
 	ecoule = ecoule or 0
 	local p = partie
-	if p and p.mot and not p.fini and vue and vue:IsVisible() and SurLeVol() then
-		p.secondes = (p.secondes or 0) + ecoule
+	if p and p.mot and not p.fini and vue and vue:IsVisible() then
+		local enVol = SurLeVol()
+		if enVol or p.commencee or #p.lignes > 0 then
+			if enVol then p.commencee = true end
+			p.secondes = (p.secondes or 0) + ecoule
+		end
 	end
 	tic = tic + ecoule
 	if tic < 1 then return end
@@ -874,7 +1005,7 @@ ev:SetScript("OnUpdate", function(_, ecoule)
 		volAvant = enVol
 		if enVol then Decoller() else Atterrir() end
 		if MajFenetre then MajFenetre() end
-	elseif p and p.mot and not p.fini and enVol and vue and vue:IsVisible() then
+	elseif p and p.mot and not p.fini and Ouvert(p) and vue and vue:IsVisible() then
 		MajFenetre() -- une seconde de plus au chrono affiché
 	end
 end)
@@ -925,4 +1056,8 @@ ns.DiagWowtus = function(L)
 	end
 	L(("wowtus, semaine du lundi %d : %d membre(s) classé(s), %d points pour moi"):format(Lundi(Jour()),
 		membres, mienne))
+	local classes, moi = 0, Toujours()[MaCle()]
+	for _ in pairs(Toujours()) do classes = classes + 1 end
+	L(("wowtus, depuis toujours : %d membre(s) classé(s), %d points et %d mot(s) pour moi"):format(classes,
+		type(moi) == "table" and moi.p or 0, type(moi) == "table" and moi.n or 0))
 end
