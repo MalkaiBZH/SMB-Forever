@@ -154,6 +154,10 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   - `ns.Ecouter(préfixe, fonction, canaux)` : réception unique, canal `GUILD` par défaut.
   - `ns.Morceaux(mots, taille)` découpe une longue liste, `ns.Reassembleur(max)` la recompose.
   - `ns.StatsReseau()` donne les compteurs pour `/smb diag`.
+  - `ns.EstLeRelais(arrivant)` : un seul membre renvoie à l'arrivant ce qu'il a manqué. C'est le membre actif à la
+    version la plus récente (`ns.VersionMembre`, une version inconnue compte comme la plus vieille), puis la plus petite
+    clé (7.15.1). Chacun décide pour lui-même avec la même règle : ne pas y ajouter de critère que les autres membres
+    ne connaissent pas.
   - Ne jamais appeler `SendAddonMessage` ni écouter `CHAT_MSG_ADDON` ailleurs.
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,

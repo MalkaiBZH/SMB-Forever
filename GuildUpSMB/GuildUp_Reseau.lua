@@ -202,20 +202,31 @@ ns.Ecouter = function(prefixe, fonction, canaux)
 end
 
 -- Suis-je le relais ? Quand un membre se connecte, un seul membre lui renvoie les listes des absents
--- au lieu de toute la guilde : celui qui a la plus petite clé parmi les membres actifs (un message
--- de GuildUpSMB reçu depuis moins de 10 min, et pas hors ligne d'après la liste de guilde). « exclu » :
--- le membre qui vient de se connecter.
+-- au lieu de toute la guilde, choisi parmi les membres actifs (un message de GuildUpSMB reçu depuis
+-- moins de 10 min, et pas hors ligne d'après la liste de guilde). « exclu » : le membre qui vient de se
+-- connecter. Depuis la 7.15.1, c'est celui qui a la version la plus récente de l'addon (ns.VersionMembre,
+-- une version inconnue compte comme la plus vieille), et à version égale la plus petite clé : un relais
+-- resté sur une vieille version ne connaît pas les messages récents et ne les relaierait pas. Chacun
+-- décide pour lui-même avec la même règle ; une vieille version qui suit encore l'ancienne règle (la plus
+-- petite clé seule) peut se croire relais en même temps : deux relais valent mieux qu'aucun.
 local ACTIF = 600
 ns.EstLeRelais = function(exclu)
 	local moi = ns.MaCle and ns.MaCle()
 	if not moi then return true end
+	local Comparer = ns.ComparerVersions
+	local maVersion = ns.Version or "0"
 	local maintenant = GetTime()
 	for cle, t in pairs(actifs) do
 		if maintenant - t > ACTIF then
 			actifs[cle] = nil
-		elseif cle ~= exclu and cle ~= moi and cle < moi and not cle:find("#test", 1, true)
+		elseif cle ~= exclu and cle ~= moi and not cle:find("#test", 1, true)
 			and not (ns.EnLigneMembre and ns.MembreGuilde and ns.MembreGuilde(cle) ~= nil and not ns.EnLigneMembre(cle)) then
-			return false
+			local ecart = 0 -- > 0 : ce membre a une version plus récente que la mienne
+			if Comparer then
+				local sienne = ns.VersionMembre and ns.VersionMembre(cle)
+				ecart = Comparer(sienne or "0", maVersion)
+			end
+			if ecart > 0 or (ecart == 0 and cle < moi) then return false end
 		end
 	end
 	return true

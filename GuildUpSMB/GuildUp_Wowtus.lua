@@ -56,7 +56,8 @@
 --                                   parties et le temps le plus court l'emportent
 --   D~clé:jours de suite:dernier jour,…  séries encore vivantes (7.15.0), plusieurs membres par message ; la
 --                                   plus récente l'emporte, puis la plus longue
---   Q                               « renvoyez-moi vos scores », à la connexion ; on répond S, H, G, T, M et D
+--   Q                               « renvoyez-moi vos scores », à la connexion, et en ouvrant l'onglet au plus
+--                                   une fois toutes les DELAI_DEMANDE secondes ; on répond S, H, G, T, M et D
 --                                   (les miens), et le relais (ns.EstLeRelais) renvoie en plus la partie de
 --                                   celui qui demande, et tous les totaux, records et séries qu'il connaît
 -- Ma partie : GuildUpDB.motus.partie, commune aux personnages du compte (comme le WoWdex). Les scores du
@@ -85,6 +86,7 @@ local MIN_PARTIES = 3          -- parties jouées pour entrer au classement de l
 local PAS_RANG = 35            -- hauteur d'une ligne du classement
 local JOURS_GARDES = 14        -- au-delà, les scores passés sont oubliés
 local DELAI_TAXI = 20          -- secondes entre la carte des vols fermée et le décollage (repli sans UnitOnTaxi)
+local DELAI_DEMANDE = 600      -- secondes entre deux « Q » envoyés en ouvrant l'onglet (la connexion en envoie toujours un)
 
 local Maintenant = ns.Maintenant
 local Normaliser = ns.Normaliser
@@ -643,6 +645,18 @@ local function AnnoncerToutesLesSeries(sauf)
 	end
 	table.sort(entrees)
 	EnvoyerSeries(entrees)
+end
+
+-- « Renvoyez-moi vos scores » : toujours à la connexion (force), et à l'ouverture de l'onglet au plus une fois
+-- toutes les DELAI_DEMANDE secondes. Chaque Q fait répondre tous les membres connectés (S, H, G, T, M, D) et
+-- le relais renvoie en plus tout ce qu'il connaît : rouvrir l'onglet ne doit pas relancer tout ça.
+local derniereDemande
+local function Demander(force)
+	if not ns.EnvoyerAddon then return end
+	local maintenant = Maintenant()
+	if not force and derniereDemande and maintenant - derniereDemande < DELAI_DEMANDE then return end
+	derniereDemande = maintenant
+	ns.EnvoyerAddon(PREFIXE, "Q", "GUILD")
 end
 
 -- La série la plus récente l'emporte ; au même dernier jour, la plus longue
@@ -1296,7 +1310,7 @@ local function CreerOnglet(parent)
 
 	f:SetScript("OnShow", function()
 		Charger()
-		if ns.EnvoyerAddon then ns.EnvoyerAddon(PREFIXE, "Q", "GUILD") end
+		Demander(false)
 		if Ouvert() and AJouer() then champ:SetFocus() end
 		MajFenetre()
 	end)
@@ -1375,8 +1389,8 @@ ev:SetScript("OnEvent", function(_, evenement)
 		dernierTaxi = Maintenant() -- un trajet vient d'être payé : le repli sans UnitOnTaxi s'appuie là-dessus
 	end
 	Charger()
-	if evenement == "PLAYER_LOGIN" and ns.EnvoyerAddon then
-		ns.EnvoyerAddon(PREFIXE, "Q", "GUILD")
+	if evenement == "PLAYER_LOGIN" then
+		Demander(true)
 	end
 	if MajFenetre then MajFenetre() end
 end)

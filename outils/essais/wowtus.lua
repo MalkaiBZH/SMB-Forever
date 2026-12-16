@@ -621,6 +621,27 @@ Etape("séries : jours de suite avec le mot trouvé", function()
 	bJour.__scripts.OnClick(bJour)
 end)
 
+Etape("rouvrir l'onglet ne redemande pas les scores avant 10 minutes", function()
+	local function NombreDeQ()
+		local n = 0
+		for _, m in ipairs(envoyes) do if m == "Q" then n = n + 1 end end
+		return n
+	end
+	client.Avancer(601) -- la dernière demande est loin : la première ouverture demande
+	local avant = NombreDeQ()
+	onglet.__scripts.OnShow(onglet)
+	assert(NombreDeQ() == avant + 1, "l'ouverture de l'onglet ne demande pas les scores")
+	onglet.__scripts.OnShow(onglet)
+	onglet.__scripts.OnShow(onglet)
+	assert(NombreDeQ() == avant + 1, "chaque ouverture de l'onglet redemande les scores")
+	client.Avancer(601)
+	onglet.__scripts.OnShow(onglet)
+	assert(NombreDeQ() == avant + 2, "plus de 10 minutes après, l'onglet ne redemande pas")
+	-- la connexion demande toujours
+	OnEvent(ev, "PLAYER_LOGIN")
+	assert(NombreDeQ() == avant + 3, "la connexion ne demande plus les scores")
+end)
+
 Etape("le diagnostic parle", function()
 	local lignes = {}
 	ns.DiagWowtus(function(s) lignes[#lignes + 1] = s end)
