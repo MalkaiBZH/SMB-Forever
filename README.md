@@ -249,7 +249,8 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
     la finit au sol. À droite, trois classements : celui **du jour** (points, temps et nombre de lignes de
     chacun), celui **de la semaine**, qui additionne les points de chaque jour joué depuis lundi et repart à
     zéro le lundi suivant, et celui **de toujours**, le total de chacun depuis qu'il joue, avec le nombre de
-    mots trouvés, qui ne repart jamais à zéro. Un quatrième onglet, **Records**, montre les trois membres qui
+    mots trouvés, qui ne repart jamais à zéro (un membre qui quitte la guilde en disparaît, et ses points sont
+    effacés au bout de 30 jours). Un quatrième onglet, **Records**, montre les trois membres qui
     ont trouvé le mot le plus vite, puis la meilleure moyenne de points par partie (les parties perdues
     comptent pour zéro, 3 parties au moins). Trouver le mot plusieurs jours de suite fait une **série**,
     affichée dans les classements du jour et de toujours (« série 5 ») ; un jour sans mot trouvé la remet à

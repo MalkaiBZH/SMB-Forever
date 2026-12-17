@@ -42,6 +42,10 @@
 -- La série (7.15.0), dans la même fiche : s jours de suite avec un mot trouvé, le dernier étant sj. Elle
 -- part de l'historique, avance d'un jour à chaque mot trouvé le lendemain, et s'éteint si sj est plus vieux
 -- qu'hier. Affichée dans les classements du jour et de toujours dès deux jours.
+-- Les anciens membres (7.15.2) : dès que la liste de guilde montre qu'un membre est parti (parti dans sa
+-- fiche de toujours : l'heure où on l'a vu absent), il quitte les classements de toujours et les records, ne circule plus, et
+-- ce qu'on reçoit encore de lui est ignoré ; sa fiche est effacée après OUBLI_ANCIENS (30 jours). S'il
+-- revient avant, il retrouve tout.
 --
 -- Réseau (canal GUILD, préfixe "GuildUpMot") :
 --   S~jour~points~secondes~lignes   mon score du jour (nombres en base 36)
@@ -83,6 +87,7 @@ local TOUCHE = 26              -- taille d'une touche du clavier de l'écran
 local CLASSEMENT_MAX = 12
 local RAPIDES = 3              -- les records : les trois meilleurs temps
 local MIN_PARTIES = 3          -- parties jouées pour entrer au classement de la moyenne
+local OUBLI_ANCIENS = 30 * 86400 -- un membre parti de la guilde est effacé des classements de toujours après 30 jours
 local PAS_RANG = 35            -- hauteur d'une ligne du classement
 local JOURS_GARDES = 14        -- au-delà, les scores passés sont oubliés
 local DELAI_TAXI = 20          -- secondes entre la carte des vols fermée et le décollage (repli sans UnitOnTaxi)
@@ -293,12 +298,51 @@ local function Jouee(cle, jour)
 	t.dj = jour
 end
 
+-- Un ancien membre, parti de la guilde ? Seule la liste de guilde le dit (ns.MembreGuilde : nil tant qu'elle
+-- n'est pas lue). Le jour où on le voit absent de la liste est noté (parti) : il quitte aussitôt les
+-- classements de toujours et les records, ne circule plus, et sa fiche est effacée OUBLI_ANCIENS secondes
+-- plus tard (s'il revient d'ici là, rien n'est perdu). Tant que la liste n'est pas lue, on garde ce qu'on
+-- savait.
+local function Parti(cle, t)
+	local membre = ns.MembreGuilde and ns.MembreGuilde(cle)
+	if membre == nil then return t.parti ~= nil end
+	if membre then
+		t.parti = nil
+		return false
+	end
+	t.parti = t.parti or Maintenant()
+	return true
+end
+
+-- Un nom qu'on sait hors de la guilde : on n'en reçoit plus rien (un relais resté sur une vieille version
+-- le renverrait sinon après qu'on l'a oublié)
+local function HorsGuilde(cle)
+	return ns.MembreGuilde ~= nil and ns.MembreGuilde(cle) == false
+end
+
+-- Les fiches de toujours encore à montrer : les membres de la guilde (et ceux dont on ne sait rien encore).
+-- Efface au passage les anciens partis depuis plus de OUBLI_ANCIENS secondes.
+local function Membres()
+	local tous, liste = Toujours(), {}
+	local maintenant = Maintenant()
+	for cle, t in pairs(tous) do
+		if type(t) ~= "table" then
+			tous[cle] = nil
+		elseif not Parti(cle, t) then
+			liste[cle] = t
+		elseif maintenant - t.parti > OUBLI_ANCIENS then
+			tous[cle] = nil
+		end
+	end
+	return liste
+end
+
 -- Les meilleurs temps de la guilde, du plus rapide au plus lent (un par membre ; à temps égal, le premier à
 -- l'avoir fait passe devant)
 local function ListeRapides()
 	local liste = {}
-	for cle, t in pairs(Toujours()) do
-		if type(t) == "table" and t.r then liste[#liste + 1] = { cle = cle, r = t.r, rj = t.rj or 0 } end
+	for cle, t in pairs(Membres()) do
+		if t.r then liste[#liste + 1] = { cle = cle, r = t.r, rj = t.rj or 0 } end
 	end
 	table.sort(liste, function(a, b)
 		if a.r ~= b.r then return a.r < b.r end
@@ -550,7 +594,7 @@ end
 -- toujours se remplisse aussi des membres qui ne sont pas connectés
 local function AnnoncerTousLesTotaux(sauf)
 	local entrees = {}
-	for cle, t in pairs(Toujours()) do
+	for cle, t in pairs(Membres()) do
 		if cle ~= sauf and type(t) == "table" and (t.p or 0) > 0 then entrees[#entrees + 1] = EntreeTotal(cle, t) end
 	end
 	table.sort(entrees)
@@ -564,7 +608,7 @@ local function RecevoirTotaux(msg)
 	for entree in msg:sub(3):gmatch("[^,]+") do
 		local cle, p, n, d = entree:match("^([^:~]+):(%w+):(%w+):(%w+)$")
 		p, n, d = tonumber(p or "", 36), tonumber(n or "", 36), tonumber(d or "", 36)
-		if cle and p and n and d and p > 0 then
+		if cle and p and n and d and p > 0 and not HorsGuilde(cle) then
 			local t = tous[cle]
 			if type(t) ~= "table" then
 				tous[cle] = { p = p, n = n, d = d }
@@ -597,7 +641,7 @@ end
 
 local function AnnoncerTousLesRecords(sauf)
 	local entrees = {}
-	for cle, t in pairs(Toujours()) do
+	for cle, t in pairs(Membres()) do
 		if cle ~= sauf and type(t) == "table" and NombreParties(t) > 0 then
 			entrees[#entrees + 1] = EntreeRecord(cle, t)
 		end
@@ -611,7 +655,7 @@ local function RecevoirRecords(msg)
 	for entree in msg:sub(3):gmatch("[^,]+") do
 		local cle, j, dj, r, rj = entree:match("^([^:~]+):(%w+):(%w+):(%w*):(%w*)$")
 		j, dj = tonumber(j or "", 36), tonumber(dj or "", 36)
-		if cle and j and dj then
+		if cle and j and dj and not HorsGuilde(cle) then
 			local t = Fiche(cle)
 			if j > NombreParties(t) then t.j, t.dj = j, math.max(dj, t.dj or 0) end
 			r, rj = tonumber(r or "", 36), tonumber(rj or "", 36)
@@ -640,7 +684,7 @@ end
 
 local function AnnoncerToutesLesSeries(sauf)
 	local entrees = {}
-	for cle, t in pairs(Toujours()) do
+	for cle, t in pairs(Membres()) do
 		if cle ~= sauf and SerieDe(t) > 0 then entrees[#entrees + 1] = EntreeSerie(cle, t) end
 	end
 	table.sort(entrees)
@@ -664,7 +708,7 @@ local function RecevoirSeries(msg)
 	for entree in msg:sub(3):gmatch("[^,]+") do
 		local cle, s, sj = entree:match("^([^:~]+):(%w+):(%w+)$")
 		s, sj = tonumber(s or "", 36), tonumber(sj or "", 36)
-		if cle and s and sj and s > 0 and sj <= Jour() then
+		if cle and s and sj and s > 0 and sj <= Jour() and not HorsGuilde(cle) then
 			local t = Fiche(cle)
 			if not t.sj or sj > t.sj or (sj == t.sj and s > (t.s or 0)) then t.s, t.sj = s, sj end
 		end
@@ -1009,7 +1053,7 @@ end
 -- par partie jouée, défaites comprises, pour qui a joué au moins MIN_PARTIES parties
 local function RemplirRecords(cl)
 	local rapides, moyennes = ListeRapides(), {}
-	for cle, t in pairs(Toujours()) do
+	for cle, t in pairs(Membres()) do
 		if type(t) == "table" then
 			local n = NombreParties(t)
 			if n >= MIN_PARTIES then moyennes[#moyennes + 1] = { cle = cle, m = (t.p or 0) / n, n = n } end
@@ -1143,7 +1187,7 @@ MajFenetre = function()
 		if semaine then
 			liste = TotauxSemaine()
 		else
-			for cle, t in pairs(Toujours()) do
+			for cle, t in pairs(Membres()) do
 				if type(t) == "table" and (t.p or 0) > 0 then
 					liste[#liste + 1] = { cle = cle, p = t.p, n = t.n or 0 }
 				end
@@ -1421,10 +1465,11 @@ ns.DiagWowtus = function(L)
 	end
 	L(("wowtus, semaine du lundi %d : %d membre(s) classé(s), %d points pour moi"):format(Lundi(Jour()),
 		membres, mienne))
-	local classes, moi = 0, Toujours()[MaCle()]
-	for _ in pairs(Toujours()) do classes = classes + 1 end
-	L(("wowtus, depuis toujours : %d membre(s) classé(s), %d points et %d mot(s) pour moi"):format(classes,
-		type(moi) == "table" and moi.p or 0, type(moi) == "table" and moi.n or 0))
+	local classes, fiches, moi = 0, 0, Toujours()[MaCle()]
+	for _ in pairs(Membres()) do classes = classes + 1 end
+	for _ in pairs(Toujours()) do fiches = fiches + 1 end
+	L(("wowtus, depuis toujours : %d membre(s) classé(s), %d ancien(s) en attente d'oubli, %d points et %d mot(s) pour moi")
+		:format(classes, fiches - classes, type(moi) == "table" and moi.p or 0, type(moi) == "table" and moi.n or 0))
 	if type(moi) == "table" then
 		L(("wowtus, mes records : %d partie(s) jouée(s), meilleur temps %s, série de %d jour(s)"):format(
 			NombreParties(moi), moi.r and Secondes(moi.r) or "aucun", SerieDe(moi)))

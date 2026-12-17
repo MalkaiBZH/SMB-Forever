@@ -642,6 +642,44 @@ Etape("rouvrir l'onglet ne redemande pas les scores avant 10 minutes", function(
 	assert(NombreDeQ() == avant + 3, "la connexion ne demande plus les scores")
 end)
 
+Etape("un ancien membre quitte les classements de toujours, puis est oublié", function()
+	local Base36 = ns.Base36
+	local tous = db.motus.toujours
+	assert(tous["Vieux-Forever"], "Vieux devrait encore avoir sa fiche")
+	local function DansToujours(nom)
+		local b = onglet.carteClassement.ongletToujours
+		b.__scripts.OnClick(b)
+		for i = 1, 12 do
+			local r = onglet.rangs[i]
+			if r.__montre and r.nom.__texte:find(nom) then return true end
+		end
+		return false
+	end
+	assert(DansToujours("Vieux"), "Vieux manque au classement avant son départ")
+	-- la liste de guilde est lue : Vieux n'y est plus
+	local vrai = ns.MembreGuilde
+	ns.MembreGuilde = function(cle) return cle ~= "Vieux-Forever" end
+	assert(not DansToujours("Vieux"), "un ancien membre reste au classement de toujours")
+	assert(DansToujours("Ronan"), "un membre de la guilde a disparu du classement")
+	assert(tous["Vieux-Forever"] and tous["Vieux-Forever"].parti, "le départ n'est pas noté (la fiche doit rester un temps)")
+	-- ce qu'on reçoit encore de lui est ignoré, et il ne circule plus
+	ecouteur("GuildUpMot", ("T~Vieux-Forever:%s:%s:%s"):format(Base36(99999), Base36(30), Base36(1)), "GUILD", "Autre-Forever")
+	assert(tous["Vieux-Forever"].p ~= 99999, "un total reçu pour un ancien membre a été pris")
+	local n = #envoyes
+	ecouteur("GuildUpMot", "Q", "GUILD", "Autre-Forever")
+	for i = n + 1, #envoyes do
+		assert(not envoyes[i]:find("Vieux%-Forever:"), "un ancien membre circule encore : " .. envoyes[i])
+	end
+	-- 31 jours plus tard, sa fiche est effacée
+	client.Avancer(31 * 86400)
+	DansToujours("Ronan")
+	assert(tous["Vieux-Forever"] == nil, "la fiche d'un ancien membre n'est pas oubliée après 30 jours")
+	assert(tous["Ronan-Forever"], "la fiche d'un membre a été effacée")
+	ns.MembreGuilde = vrai
+	local bJour = onglet.carteClassement.ongletJour
+	bJour.__scripts.OnClick(bJour)
+end)
+
 Etape("le diagnostic parle", function()
 	local lignes = {}
 	ns.DiagWowtus(function(s) lignes[#lignes + 1] = s end)

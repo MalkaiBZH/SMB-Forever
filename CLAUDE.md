@@ -183,7 +183,8 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   jouées défaites comprises, meilleur temps ; onglet Records, 7.14.0), `D~clé:jours:dernier jour,…` pour les séries
   vivantes (7.15.0), plus `Q` à la connexion à quoi on répond `S`, `H`, `G`, `T`, `M` et `D`, le relais renvoyant en
   plus la partie du demandeur et tous les totaux, records et séries ; une bulle de record ne part que pour une partie
-  jouée en direct (`Chrono(..., direct)`), jamais pour un record relayé ; le mot du jour ne circule jamais, chacun le
+  jouée en direct (`Chrono(..., direct)`), jamais pour un record relayé ; un membre absent de la liste de guilde
+  (`ns.MembreGuilde` faux) quitte les classements de toujours, ne circule plus et est effacé après 30 jours (7.15.2) ; le mot du jour ne circule jamais, chacun le
   calcule de la date. Une partie commencée en vol (`partie.commencee`) reste ouverte au sol jusqu'au bout.
   Les points jour par jour de chacun sont gardés dans `GuildUpDB.motus.histo[clé][jour]`, oubliés au bout de
   `JOURS_GARDES` jours, et c'est de là que sort le classement de la semaine),
