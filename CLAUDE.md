@@ -308,6 +308,12 @@ version ne redescend pas, et que chaque fichier `.lua` de `GuildUpSMB/` est dans
 vérification à chaque push sur `main` qui touche l'addon : en cas d'échec, rien n'est annoncé et la tâche échoue.
 Une version déjà poussée ne se renumérote pas : on corrige dans la suivante.
 
+**Messages de commit** : [Conventional Commits](COMMITS.md) depuis la 7.15.2, titre en français
+(`fix(wowtus): oublier les anciens membres…`), pied `Version: x.y.z` quand le `.toc` monte. Le type dit le cran :
+`feat` → mineur, `fix` / `perf` / `refactor` → correctif, `!` et `BREAKING CHANGE:` → majeur. Un commit qui ne
+touche pas `GuildUpSMB/` (documentation, essais, workflows seuls) ne monte pas la version. Détails, portées et
+exemples dans `COMMITS.md`.
+
 **Annonce Discord** : dès qu'un push sur `main` change la version du `.toc`, GitHub
 (`.github/workflows/annonce-discord.yml`) lance `python outils/annoncer_version.py`, qui poste dans le salon
 de la guilde un message par nouvelle version, avec ses lignes de `NOTES` (les passages colorés deviennent du
