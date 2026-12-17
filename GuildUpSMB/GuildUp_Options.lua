@@ -88,6 +88,7 @@ local function Aide()
 	print("  /smb biere — chope à l'écran quand un membre crie (" .. OuiNon(not (type(db.notifs) == "table" and db.notifs.gu == false)) .. ")")
 	print("  /smb layer — ton layer et les membres sur le même layer ou un autre")
 	print("  /smb activite — fil d'activité de la guilde et podium de la semaine")
+	print("  /smb instances — historique des donjons et raids faits en guilde, avec leur butin")
 	print("  /smb souvenirs — souvenirs de la guilde sur la carte du monde (" .. OuiNon(db.souvenirsCarte ~= false) .. ")")
 	print("  /smb stats — statistiques de présence : quand la guilde est en ligne")
 	print("  /smb on | off — bannières de la guilde (" .. OuiNon(db.actif) .. ")")
@@ -373,7 +374,7 @@ local function Diag()
 		if not ok then L("carte : ERREUR " .. tostring(err)) end
 	end
 	for _, d in ipairs({ { "métiers", ns.DiagMetiers }, { "version", ns.DiagVersion }, { "quêtes", ns.DiagQuetes }, { "objectifs", ns.DiagObjectifs },
-		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "habillage", ns.DiagHabillage }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus } }) do
+		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "habillage", ns.DiagHabillage }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus }, { "instances", ns.DiagInstances } }) do
 		if d[2] then
 			local ok, err = pcall(d[2], L)
 			if not ok then L(d[1] .. " : ERREUR " .. tostring(err)) end
@@ -1284,6 +1285,8 @@ SlashCmdList.GUILDUP = function(msg)
 		return
 	elseif cmd == "activite" or cmd == "activité" or cmd == "fil" or cmd == "podium" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("activite") end
+	elseif cmd == "instances" or cmd == "donjons" then
+		if ns.OuvrirInterface then ns.OuvrirInterface("activite", "instances") end
 		return
 	elseif cmd == "roll" or cmd == "tirage" then
 		-- (la saisie d'origine : « reste » est en minuscules, ce qui abîmerait un lien d'objet)

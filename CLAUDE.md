@@ -189,7 +189,12 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   Les points jour par jour de chacun sont gardés dans `GuildUpDB.motus.histo[clé][jour]`, oubliés au bout de
   `JOURS_GARDES` jours, et c'est de là que sort le classement de la semaine),
   `GuildUpJrn` (fil d'activité et podium, `GuildUp_Journal.lua` : les autres modules y notent leurs nouvelles avec
-  `ns.NoterActivite(genre, clé, valeur)`), `GuildUpNpd` (mode calme « ne pas déranger », `GuildUp_Calme.lua` : `ns.NePasDeranger()` coupe les bulles dans
+  `ns.NoterActivite(genre, clé, valeur)` ; la page a des onglets, un module en ajoute un avec
+  `ns.AjouterVueActivite(nom, creer, id)`), `GuildUpIns` (historique des instances faites en guilde,
+  `GuildUp_Instances.lua`, 7.16.0, onglet « Instances » de la page Activité : une sortie dès que deux membres de la
+  guilde sont dans le même groupe en donjon ou en raid ; `S` sortie, `M` membres, `B` boss, `L` butin d'un membre lu
+  dans `CHAT_MSG_LOOT` (vert et mieux, envoyé par le membre lui-même, ou par les autres s'il n'a pas l'addon), `Q`
+  à la connexion ; deux sorties de la même instance qui se chevauchent sont fusionnées, la seconde devient un alias), `GuildUpNpd` (mode calme « ne pas déranger », `GuildUp_Calme.lua` : `ns.NePasDeranger()` coupe les bulles dans
   `ns.Notifier`, `ns.CalmeDe` / `ns.IconeCalme` pour l'afficher sur les autres membres),
   `GuildUpSta` (statistiques de présence, `GuildUp_Stats.lua` : un relevé
   toutes les 10 min, partagé par le relais à la connexion), `GuildUpSvn` (carte des souvenirs, `GuildUp_Souvenirs.lua` :

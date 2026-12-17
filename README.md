@@ -273,6 +273,11 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   honorées, tirages gagnés). À la connexion, une bulle « Pendant ton absence » résume ce qui a été manqué : un membre
   connecté renvoie les nouveautés à celui qui revient. À côté, le podium des 7 derniers jours (niveaux gagnés, demandes
   honorées, tirages gagnés). Le fil ne contient que ce qu'un membre en ligne avec l'addon a vu passer.
+  Onglet **Instances** (`/smb instances`, 7.16.0) : l'historique des donjons et raids faits en guilde. Une sortie est
+  notée dès que deux membres de la guilde au moins sont dans le même groupe dans une instance ; on y retrouve la date,
+  la durée, les membres, les boss vaincus et le butin (vert et mieux) des membres, lu dans les messages de butin.
+  Chacun envoie son butin et celui des membres sans l'addon ; les sorties sont gardées 60 jours et renvoyées à
+  la connexion par un membre en ligne.
 - **Statistiques** (`/smb stats`) : la présence de la guilde pour choisir le moment des sorties. Toutes les 10 minutes,
   chaque addon connecté relève le nombre de membres en ligne (liste de guilde du jeu, addon ou pas) ; les relevés sont
   gardés 8 semaines et partagés entre membres à la connexion. Semaine type (grille jours × heures), cinq meilleurs
@@ -331,6 +336,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 | `/smb encyclo` | Encyclopédie |
 | `/smb sos` | Appeler la guilde à l'aide |
 | `/smb activite` | Fil d'activité de la guilde et podium des 7 derniers jours |
+| `/smb instances` | Historique des donjons et raids faits en guilde, avec les boss et le butin |
 | `/smb stats` | Statistiques de présence : semaine type et meilleurs créneaux |
 | `/smb roll [objet ou mot]` | Tirage au sort de la guilde (page Jeux ; avec un objet ou un mot : le lot déjà rempli) |
 | `/smb layer` | Ton layer (d'après les PNJ observés) et les membres sur le même layer ou un autre |

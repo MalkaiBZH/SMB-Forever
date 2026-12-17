@@ -24,6 +24,9 @@
 -- honorées, une par auteur et par jour), chance (tirages gagnés).
 -- Mes propres nouvelles notées en direct partent aussi à la carte des souvenirs (ns.MonSouvenir,
 -- GuildUp_Souvenirs.lua), qui ne garde que les grands moments.
+-- La page a des onglets : le fil (et le podium), puis ceux que d'autres modules déclarent avec
+-- ns.AjouterVueActivite(nom, creer, id) (7.16.0 : « Instances », GuildUp_Instances.lua) ;
+-- ns.OuvrirInterface("activite", id) ouvre l'onglet de cet id.
 
 local NOM_ADDON, ns = ...
 
@@ -292,6 +295,14 @@ end
 
 local MARGE, ECART, HAUT_LIGNE = 16, 12, 36
 
+-- Les autres onglets de la page, déclarés par d'autres modules (chargés après celui-ci) :
+-- ns.AjouterVueActivite(nom, creer, id) ; creer(zone) renvoie un cadre avec Maj(), et peut-être Ouvrir(...)
+-- et Sous() (le texte sous le titre de la page quand l'onglet est ouvert)
+local VUES = {}
+ns.AjouterVueActivite = function(nom, creer, id)
+	VUES[#VUES + 1] = { nom = nom, creer = creer, id = id }
+end
+
 local function CreerPage(parent)
 	local UI = ns.UI
 	local C = UI.C
@@ -308,8 +319,28 @@ local function CreerPage(parent)
 	p.sous = UI.Texte(p, "GameFontHighlightSmall", C.gris)
 	p.sous:SetPoint("TOPLEFT", titre, "BOTTOMLEFT", 0, -4)
 
+	-- les onglets, en haut à droite : le fil d'activité, puis les vues des autres modules
+	local noms = { "Fil d'activité" }
+	for _, v in ipairs(VUES) do noms[#noms + 1] = v.nom end
+	local onglet = 1
+	local onglets = UI.Onglets(p, noms, function(i) p.Choisir(i) end)
+	local largeurOnglets = 0
+	for _, b in ipairs(onglets.boutons) do largeurOnglets = largeurOnglets + (b:GetWidth() or 70) + 2 end
+	onglets:SetWidth(math.max(1, largeurOnglets - 2))
+	onglets:SetPoint("TOPRIGHT", p, "TOPRIGHT", -MARGE, -12)
+	if #noms == 1 then onglets:Hide() end
+
+	-- l'onglet du fil : le fil et le podium
+	local vueFil = CreateFrame("Frame", nil, p)
+	vueFil:SetAllPoints()
+	-- la place des autres onglets, sous le titre
+	local zone = CreateFrame("Frame", nil, p)
+	zone:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE, -60)
+	zone:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -MARGE, MARGE)
+	zone:Hide()
+
 	-- le fil, du plus récent au plus ancien
-	local fil = UI.Carte(p, "Fil d'activité")
+	local fil = UI.Carte(vueFil, "Fil d'activité")
 	fil:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE, -60)
 	fil:SetSize(largeurFil, hauteur - 60 - MARGE)
 	fil.vide:SetText("Rien pour l'instant. Le fil se remplit avec les montées de niveau, les métiers, les demandes honorées et les tirages au sort, à partir de maintenant.")
@@ -343,7 +374,7 @@ local function CreerPage(parent)
 	end
 
 	-- le podium : trois classements de trois places
-	local podium = UI.Carte(p, "Podium")
+	local podium = UI.Carte(vueFil, "Podium")
 	podium:SetPoint("TOPLEFT", fil, "TOPRIGHT", ECART, 0)
 	podium:SetSize(largeurPodium, hauteur - 60 - MARGE)
 	podium.compte:SetText("7 derniers jours")
@@ -390,7 +421,7 @@ local function CreerPage(parent)
 	-- quitter la page : les nouveautés de cette visite ne seront plus marquées à la suivante
 	p:SetScript("OnHide", function() p.seuil = nil end)
 
-	p.Maj = function()
+	local function MajFil()
 		local j = Journal()
 		if not j then
 			p.sous:SetText("Tu n'es pas dans une guilde.")
@@ -439,6 +470,55 @@ local function CreerPage(parent)
 			bloc.vide:SetShown(#liste == 0)
 		end
 	end
+
+	-- la vue d'un autre module, créée à sa première ouverture
+	local function Vue(i)
+		local v = VUES[i - 1]
+		if not v then return nil end
+		if not v.cadre then
+			local ok, cadre = pcall(v.creer, zone)
+			if not ok then
+				if ns.Erreur then ns.Erreur(cadre) end
+				return nil
+			end
+			v.cadre = cadre
+		end
+		return v.cadre
+	end
+
+	p.Choisir = function(i)
+		if not (i == 1 or VUES[i - 1]) then i = 1 end
+		onglet = i
+		onglets:Choisir(i)
+		vueFil:SetShown(i == 1)
+		zone:SetShown(i ~= 1)
+		for k, v in ipairs(VUES) do
+			if v.cadre then v.cadre:SetShown(k + 1 == i) end
+		end
+		p.Maj()
+	end
+
+	p.Maj = function()
+		if onglet == 1 then return MajFil() end
+		local cadre = Vue(onglet)
+		if not cadre then return end
+		cadre:Show()
+		p.sous:SetText(cadre.Sous and cadre.Sous() or "")
+		if cadre.Maj then cadre.Maj() end
+	end
+
+	-- ns.OuvrirInterface("activite", "instances", ...) : ouvre l'onglet de ce nom
+	p.Ouvrir = function(id, ...)
+		local i = 1
+		for k, v in ipairs(VUES) do
+			if v.id == id or v.nom == id then i = k + 1 end
+		end
+		if i ~= onglet or id then p.Choisir(i) end
+		local cadre = i > 1 and Vue(i)
+		if cadre and cadre.Ouvrir then cadre.Ouvrir(...) end
+	end
+
+	onglets:Choisir(1)
 	return p
 end
 
