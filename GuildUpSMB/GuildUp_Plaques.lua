@@ -225,6 +225,14 @@ local function PoserDegrade(f, region, dxG, dxD, dyH, dyB, fortAuCentre)
 	a:Show(); b:Show()
 end
 
+-- Hauteur d'une région, ou « defaut » : en instance, le jeu rend une hauteur « secrète » pour le nom de la cible,
+-- et tout calcul ou comparaison sur elle lève une erreur
+local function Hauteur(region, defaut)
+	local ok, h = pcall(region.GetHeight, region)
+	if not ok or (ns.Secrete and ns.Secrete(h)) or type(h) ~= "number" or h <= 0 then return defaut end
+	return h
+end
+
 -- Cadre de cible (pas de restriction ici) :
 -- mode "texte" : autour d'une FontString ; mode "zone" : remplit une région (fond de nom)
 local function Afficher(f, unit, region, mode)
@@ -233,13 +241,13 @@ local function Afficher(f, unit, region, mode)
 		if db.style == "degrade" then
 			PoserDegrade(f, region, -14, 14, 3, -3, true)
 		else
-			PoserBanniere(f, ImageBanniere(Etat(unit), m), region, -4, 4, 2, -2, region:GetHeight() + 4, m, MedaillonUnite(unit))
+			PoserBanniere(f, ImageBanniere(Etat(unit), m), region, -4, 4, 2, -2, Hauteur(region, 12) + 4, m, MedaillonUnite(unit))
 		end
 	else
 		if db.style == "degrade" then
 			PoserDegrade(f, region, 0, 0, 0, 0, false)
 		else
-			PoserBanniere(f, ImageBanniere(Etat(unit), m), region, 0, 0, 0, 0, region:GetHeight(), m, MedaillonUnite(unit))
+			PoserBanniere(f, ImageBanniere(Etat(unit), m), region, 0, 0, 0, 0, Hauteur(region, 18), m, MedaillonUnite(unit))
 		end
 	end
 end
@@ -266,9 +274,7 @@ local ECHELLE_BANNIERE = 0.9
 -- Position verticale de l'intérieur bleu par rapport à la barre de vie :
 -- haut (au-dessus du haut de la barre de vie), bas (sous le bas), et hauteur totale
 local function GeometriePlaque(barre, tailleNom)
-	local hVie = 10
-	local ok, h = pcall(barre.GetHeight, barre)
-	if ok and type(h) == "number" and h > 0 then hVie = h end
+	local hVie = Hauteur(barre, 10)
 	local hauteur = tailleNom + 2 + hVie + 2 * MARGE_BANNIERE
 	local reduction = (1 - ECHELLE_BANNIERE) * hauteur / 2
 	local haut = tailleNom + 2 + MARGE_BANNIERE - reduction
