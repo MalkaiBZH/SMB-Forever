@@ -18,8 +18,10 @@
 --
 -- Gardé dans GuildUpDB.instances[guilde] = { s = { [id] = sortie }, alias = { [id reçu] = id gardé } }, commun aux
 -- personnages du compte ; sortie = { id, i = numéro de l'instance, n = nom, d = début, f = fin, m = { [clé] = true },
--- b = { [boss] = true }, l = { { q = clé, o = objet, n = nombre, t = heure }, … } }. Au plus MAX_SORTIES sorties,
--- oubliées OUBLI secondes après leur fin.
+-- b = { [boss] = true }, l = { { q = clé, o = objet, n = nombre, t = heure, k = qualité }, … } }. Au plus
+-- MAX_SORTIES sorties, oubliées OUBLI secondes après leur fin. La qualité k n'est jamais envoyée : chacun la lit
+-- dans le jeu (ns.InfoObjet) et la garde. Elle sert au tableau « Butin par membre » de l'onglet (objets verts,
+-- bleus et épiques de chaque personnage sur toutes les sorties gardées ; ns.ButinParMembre).
 --
 -- Réseau (canal GUILD, préfixe "GuildUpIns" ; nombres en base 36, id = « début-instance ») :
 --   S~id~instance~début~fin~nom          une sortie (redite toutes les RAPPEL secondes tant qu'elle dure, et à la fin)
@@ -424,8 +426,11 @@ end
 local QUALITE_COULEUR = { ff9d9d9d = 0, ffffffff = 1, ff1eff00 = 2, ff0070dd = 3, ffa335ee = 4, ffff8000 = 5, ffe6cc80 = 6 }
 
 local function Qualite(objet, lien)
-	local _, _, q = ns.InfoObjet and ns.InfoObjet(objet)
-	if q then return q end
+	-- (pas « ns.InfoObjet and ns.InfoObjet(objet) » : le « and » ne garderait que le nom)
+	if ns.InfoObjet then
+		local _, _, q = ns.InfoObjet(objet)
+		if q then return q end
+	end
 	local couleur = lien:match("|c(%x%x%x%x%x%x%x%x)")
 	return couleur and QUALITE_COULEUR[couleur:lower()]
 end
@@ -458,6 +463,7 @@ local function Butin(texte)
 			if q and q < QUALITE_MIN then return end
 			local t = Maintenant()
 			if AjouterButin(s, cle, objet, n, t) then
+				s.l[#s.l].k = q
 				-- mon butin, et celui des membres sans l'addon : personne d'autre ne l'enverrait
 				if not AAddon(cle) or cle == MaCle() then EnvoyerButin(s, cle, { { o = objet, n = n, t = t } }) end
 				MajVue()
@@ -472,6 +478,13 @@ end
 --------------------------------------------------------------------------------
 
 local MARGE_LISTE, LARGEUR_LISTE, HAUT_SORTIE, HAUT_OBJET = 12, 320, 52, 32
+local HAUT_COMPTEURS, HAUT_COMPTEUR, LARGEUR_COLONNE = 230, 22, 52
+-- les colonnes du butin par membre, aux couleurs de qualité du jeu
+local QUALITES = {
+	{ cle = "vert", nom = "Verts", couleur = "|cff1eff00" },
+	{ cle = "bleu", nom = "Bleus", couleur = "|cff0070dd" },
+	{ cle = "epique", nom = "Épiques", couleur = "|cffa335ee" },
+}
 
 local function Duree(secondes)
 	local m = math.max(1, math.floor((secondes or 0) / 60))
@@ -486,6 +499,38 @@ end
 local function Nombre(n, un, plusieurs)
 	return n .. " " .. (n > 1 and plusieurs or un)
 end
+
+-- qualité d'un objet du butin, gardée dans l'entrée (champ k, local, jamais envoyé) dès que le jeu la connaît
+local function QualiteButin(e)
+	if e.k then return e.k end
+	local q
+	if ns.InfoObjet then q = select(3, ns.InfoObjet(e.o)) end
+	if q then
+		e.k = q
+	elseif ns.Precharger then
+		ns.Precharger(e.o) -- (GET_ITEM_INFO_RECEIVED rafraîchira l'onglet)
+	end
+	return q
+end
+
+-- Butin par membre, sur toutes les sorties gardées : { [clé] = { vert, bleu, epique } } (un objet compte une fois,
+-- quel que soit le nombre reçu ; légendaire et mieux comptent comme épiques)
+local function ButinParMembre()
+	local c = Coffre()
+	local compte = {}
+	for _, s in pairs(c and c.s or {}) do
+		for _, e in ipairs(type(s) == "table" and s.l or {}) do
+			local q = QualiteButin(e)
+			local champ = (q == 2 and "vert") or (q == 3 and "bleu") or (q and q >= 4 and "epique") or nil
+			if champ then
+				compte[e.q] = compte[e.q] or { vert = 0, bleu = 0, epique = 0 }
+				compte[e.q][champ] = compte[e.q][champ] + 1
+			end
+		end
+	end
+	return compte
+end
+ns.ButinParMembre = ButinParMembre
 
 -- les sorties, de la plus récente à la plus ancienne
 local function Sorties()
@@ -505,10 +550,79 @@ local function CreerVue(zone)
 	f:SetAllPoints()
 	vue = f
 
-	-- à gauche, les sorties
+	-- en bas à gauche, le butin de chaque membre : verts, bleus, épiques
+	local compteurs = UI.Carte(f, "Butin par membre")
+	compteurs:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+	compteurs:SetSize(LARGEUR_LISTE, HAUT_COMPTEURS)
+	compteurs.vide:SetText("Aucun objet vert ou mieux pour l'instant.")
+	-- trois colonnes de chiffres, à droite d'une rangée
+	local function Colonnes(r, modele)
+		r.cols = {}
+		for k = 1, 3 do
+			local t = UI.Texte(r, modele, C.texte)
+			t:SetWidth(LARGEUR_COLONNE)
+			t:SetJustifyH("RIGHT")
+			t:SetPoint("RIGHT", r, "RIGHT", -(3 - k) * LARGEUR_COLONNE, 0)
+			r.cols[k] = t
+		end
+	end
+	local entete = CreateFrame("Frame", nil, compteurs)
+	entete:SetHeight(18)
+	entete:SetPoint("TOPLEFT", compteurs, "TOPLEFT", 14, -36)
+	entete:SetPoint("RIGHT", compteurs, "RIGHT", -22, 0)
+	Colonnes(entete, "GameFontNormalSmall")
+	for k, x in ipairs(QUALITES) do entete.cols[k]:SetText(x.couleur .. x.nom .. "|r") end
+	entete.nom = UI.Texte(entete, "GameFontNormalSmall", C.gris)
+	entete.nom:SetPoint("LEFT", entete, "LEFT", 0, 0)
+	entete.nom:SetText("Membre")
+	compteurs.liste = UI.Liste(compteurs)
+	compteurs.liste:SetPoint("TOPLEFT", compteurs, "TOPLEFT", 14, -58)
+	compteurs.liste:SetPoint("BOTTOMRIGHT", compteurs, "BOTTOMRIGHT", -8, 10)
+	compteurs.lignes = {}
+	local function LigneCompteur(i)
+		local l = compteurs.lignes[i]
+		if l then return l end
+		l = CreateFrame("Frame", nil, compteurs.liste.contenu)
+		l:SetHeight(HAUT_COMPTEUR)
+		l:SetPoint("TOPLEFT", compteurs.liste.contenu, "TOPLEFT", 0, -(i - 1) * HAUT_COMPTEUR)
+		l:SetPoint("RIGHT", compteurs.liste.contenu, "RIGHT", 0, 0)
+		Colonnes(l, "GameFontHighlight")
+		l.nom = UI.Texte(l, "GameFontHighlight", C.texte)
+		l.nom:SetPoint("LEFT", l, "LEFT", 0, 0)
+		l.nom:SetPoint("RIGHT", l.cols[1], "LEFT", -4, 0)
+		l.nom:SetJustifyH("LEFT")
+		compteurs.lignes[i] = l
+		return l
+	end
+	local function MajCompteurs()
+		local liste = {}
+		for cle, n in pairs(ButinParMembre()) do liste[#liste + 1] = { cle = cle, n = n } end
+		table.sort(liste, function(a, b)
+			for _, x in ipairs({ "epique", "bleu", "vert" }) do
+				if a.n[x] ~= b.n[x] then return a.n[x] > b.n[x] end
+			end
+			return a.cle < b.cle
+		end)
+		for i, x in ipairs(liste) do
+			local l = LigneCompteur(i)
+			l.nom:SetText(ns.NomMembreColore and ns.NomMembreColore(x.cle, x.cle) or NomJoueur(x.cle))
+			for k, q in ipairs(QUALITES) do
+				local n = x.n[q.cle]
+				l.cols[k]:SetText(n > 0 and (q.couleur .. n .. "|r") or "|cff6b665c0|r")
+			end
+			l:Show()
+		end
+		for i = #liste + 1, #compteurs.lignes do compteurs.lignes[i]:Hide() end
+		compteurs.vide:SetShown(#liste == 0)
+		entete:SetShown(#liste > 0)
+		compteurs.compte:SetText(#liste > 0 and tostring(#liste) or "")
+		compteurs.liste:Hauteur(math.max(1, #liste * HAUT_COMPTEUR))
+	end
+
+	-- en haut à gauche, les sorties
 	local gauche = UI.Carte(f, "Sorties en guilde")
 	gauche:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-	gauche:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+	gauche:SetPoint("BOTTOMLEFT", compteurs, "TOPLEFT", 0, 12)
 	gauche:SetWidth(LARGEUR_LISTE)
 	gauche.vide:SetText("Aucune instance faite en guilde pour l'instant. Une sortie est notée dès que deux membres de la guilde sont dans le même groupe, dans un donjon ou un raid.")
 	gauche.liste = UI.Liste(gauche)
@@ -602,6 +716,7 @@ local function CreerVue(zone)
 
 	f.Maj = function()
 		local sorties = Sorties()
+		MajCompteurs()
 		-- la liste de gauche
 		local choisie
 		for k, s in ipairs(sorties) do

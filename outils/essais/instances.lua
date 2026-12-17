@@ -31,8 +31,9 @@ ns.NomComplet = function(u) return unites[u] and unites[u].cle end
 ns.Coeur.EstDeMaGuilde = function(u) return unites[u] and unites[u].guilde or false end
 -- Ronan a l'addon (il s'est annoncé pendant la session), Lena non
 ns.VersionMembre = function(cle) if cle == "Ronan-Forever" then return "7.16.0", 0, true end end
--- qualité des objets : 1000 à 1003 bleus, 2589 blanc
-ns.InfoObjet = function(o) return "Objet " .. o, "[Objet " .. o .. "]", (o == 2589) and 1 or 3, "icone" end
+-- qualité des objets : 1002 épique, 1004 vert, 2589 blanc, les autres bleus
+local QUALITE = { [1002] = 4, [1004] = 2, [2589] = 1 }
+ns.InfoObjet = function(o) return "Objet " .. o, "[Objet " .. o .. "]", QUALITE[o] or 3, "icone" end
 
 local RONAN = { nom = "Ronan", cle = "Ronan-Forever", guilde = true }
 local LENA = { nom = "Lena", cle = "Lena-Forever", guilde = true }
@@ -199,6 +200,16 @@ Etape("le relais renvoie les sorties à qui les demande", function()
 	assert(Envoye("^M~") and Envoye("^B~") and Envoye("^L~"), "sortie renvoyée incomplète")
 end)
 
+Etape("butin par membre : verts, bleus et épiques", function()
+	ecouteur("GuildUpIns", ("L~%s~Ronan-Forever~%s:1:%s"):format(MA_SORTIE, ns.Base36(1004), ns.Base36(200)),
+		"GUILD", "Ronan-Forever")
+	local n = ns.ButinParMembre()
+	assert(n["Miko-Forever"] and n["Miko-Forever"].bleu == 1, "mes bleus mal comptés")
+	assert(n["Ronan-Forever"].bleu == 1 and n["Ronan-Forever"].vert == 1, "le butin de Ronan mal compté")
+	assert(n["Lena-Forever"].epique == 1 and n["Lena-Forever"].bleu == 1, "le butin de Lena mal compté")
+	assert(not n["Paul-Ailleurs"], "un joueur hors guilde compté")
+end)
+
 Etape("l'onglet Instances de la page Activité", function()
 	local CreerPage = client.CreerPage()
 	assert(CreerPage, "pas de page Activité")
@@ -206,7 +217,8 @@ Etape("l'onglet Instances de la page Activité", function()
 	p.Ouvrir("instances")
 	assert(TexteMontre("Les Mortemines"), "la sortie n'apparaît pas")
 	assert(TexteMontre("Edwin VanCleef"), "les boss n'apparaissent pas")
-	assert(TexteMontre("Butin (4)"), "le butin n'est pas compté")
+	assert(TexteMontre("Butin (5)"), "le butin n'est pas compté")
+	assert(TexteMontre("Épiques"), "le tableau du butin par membre n'apparaît pas")
 	p.Choisir(1)
 	p.Maj()
 end)

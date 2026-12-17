@@ -277,7 +277,8 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   notée dès que deux membres de la guilde au moins sont dans le même groupe dans une instance ; on y retrouve la date,
   la durée, les membres, les boss vaincus et le butin (vert et mieux) des membres, lu dans les messages de butin.
   Chacun envoie son butin et celui des membres sans l'addon ; les sorties sont gardées 60 jours et renvoyées à
-  la connexion par un membre en ligne.
+  la connexion par un membre en ligne. Le tableau « Butin par membre » (7.17.0) compte les objets verts, bleus et
+  épiques reçus par chaque personnage sur toutes ces sorties.
 - **Statistiques** (`/smb stats`) : la présence de la guilde pour choisir le moment des sorties. Toutes les 10 minutes,
   chaque addon connecté relève le nombre de membres en ligne (liste de guilde du jeu, addon ou pas) ; les relevés sont
   gardés 8 semaines et partagés entre membres à la connexion. Semaine type (grille jours × heures), cinq meilleurs
