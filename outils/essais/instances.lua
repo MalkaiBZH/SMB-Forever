@@ -224,10 +224,156 @@ Etape("la page Instances du menu", function()
 	p.Maj()
 end)
 
+local function Sortie(id)
+	local c = db.instances and db.instances[GUILDE]
+	return c and (c.s[id] or (c.alias[id] and c.s[c.alias[id]]))
+end
+local function Fil()
+	local j = db.journal and db.journal[GUILDE]
+	return (j and j.e) or {}
+end
+--------------------------------------------------------------------------------
+-- 7.19.0 : ordre des boss, rattrapage qui converge, record, pastille, fil
+--------------------------------------------------------------------------------
+
+Etape("les boss sortent dans l'ordre où ils sont tombés, pas dans l'ordre alphabétique", function()
+	local s = Sortie(MA_SORTIE)
+	-- trois boss d'affilée dans ma sortie, dans un ordre qui n'est pas l'alphabétique
+	for _, nom in ipairs({ "Rhahk'Zor", "Sneed", "Aboyeur" }) do
+		client.Avancer(60)
+		OnEvent(ev, "BOSS_KILL", 0, nom)
+	end
+	local ordre = {}
+	for nom, quand in pairs(s.b) do ordre[#ordre + 1] = { nom = nom, t = quand } end
+	table.sort(ordre, function(a, b) return a.t < b.t end)
+	local noms = {}
+	for _, x in ipairs(ordre) do noms[#noms + 1] = x.nom end
+	assert(table.concat(noms, ","):find("Rhahk'Zor,Sneed,Aboyeur", 1, true),
+		"ordre inattendu : " .. table.concat(noms, ", "))
+	for _, x in ipairs(ordre) do assert(x.t > 0, "le boss " .. x.nom .. " n'a pas d'heure") end
+	-- et le message envoyé porte bien l'heure
+	assert(Envoye("^B~[%w%-]+~.*Aboyeur:%w+"), "l'heure du boss n'est pas envoyée")
+end)
+
+Etape("un boss reçu au format d'avant la 7.19.0 est accepté", function()
+	local s = Sortie(MA_SORTIE)
+	ecouteur("GuildUpIns", ("B~%s~Vieux Croûton"):format(MA_SORTIE), "GUILD", "Ronan-Forever")
+	assert(s.b["Vieux Croûton"] ~= nil, "un boss sans heure est refusé")
+	assert((tonumber(s.b["Vieux Croûton"]) or 0) == 0, "une heure a été inventée")
+	-- et une vraie heure reçue ensuite la remplace
+	ecouteur("GuildUpIns", ("B~%s~Vieux Croûton:%s"):format(MA_SORTIE, ns.Base36(90)), "GUILD", "Ronan-Forever")
+	assert((tonumber(s.b["Vieux Croûton"]) or 0) > 0, "l'heure reçue ensuite n'a pas été gardée")
+end)
+
+Etape("chaque objet est rattaché au dernier boss tombé avant lui", function()
+	local s = Sortie(MA_SORTIE)
+	client.Avancer(30)
+	local avant = #s.l
+	OnEvent(ev, "CHAT_MSG_LOOT", ("Vous recevez le butin : %s."):format(Lien(1007)))
+	assert(#s.l == avant + 1, "le butin n'a pas été pris")
+	local p = client.CreerPage()(UIParent)
+	p.Ouvrir()
+	-- le dernier boss tombé avant cet objet est Aboyeur (les trois kills précèdent le butin)
+	assert(TexteMontre("· Aboyeur"), "l'objet n'est pas rattaché au boss")
+end)
+
+Etape("le meilleur temps de la guilde est affiché", function()
+	-- une deuxième sortie aux Mortemines, plus courte, avec un boss : elle devient le record
+	local d = ns.Maintenant() - 7200
+	local id = ("%s-%s"):format(ns.Base36(d), ns.Base36(MORTEMINES))
+	ecouteur("GuildUpIns", ("S~%s~%s~%s~%s~Les Mortemines"):format(id, ns.Base36(MORTEMINES),
+		ns.Base36(d), ns.Base36(d + 1500)), "GUILD", "Ronan-Forever")
+	ecouteur("GuildUpIns", ("M~%s~Ronan-Forever,Lena-Forever"):format(id), "GUILD", "Ronan-Forever")
+	ecouteur("GuildUpIns", ("B~%s~Edwin VanCleef:%s"):format(id, ns.Base36(1400)), "GUILD", "Ronan-Forever")
+	local p = client.CreerPage()(UIParent)
+	p.Ouvrir()
+	assert(TexteMontre("record de la guilde") or TexteMontre("meilleur temps de la guilde"),
+		"le record n'est pas affiché")
+end)
+
+Etape("le rattrapage renvoie les plus anciennes d'abord, pour que « depuis » avance pas à pas", function()
+	-- beaucoup de sorties reçues, au-delà de ce qu'un relais renvoie d'un coup
+	local base = ns.Maintenant() - 20 * 86400
+	for k = 1, 30 do
+		local d = base + k * 3600
+		local id = ("%s-%s"):format(ns.Base36(d), ns.Base36(900 + k))
+		ecouteur("GuildUpIns", ("S~%s~%s~%s~%s~Donjon %d"):format(id, ns.Base36(900 + k), ns.Base36(d),
+			ns.Base36(d + 600), k), "GUILD", "Ronan-Forever")
+	end
+	Vider()
+	ecouteur("GuildUpIns", "Q~" .. ns.Base36(base), "GUILD", "Ronan-Forever")
+	local fins = {}
+	for _, m in ipairs(envoyes) do
+		local f = m:match("^S~[%w%-]+~%w+~%w+~(%w+)~")
+		if f then fins[#fins + 1] = tonumber(f, 36) end
+	end
+	assert(#fins > 1, "le relais n'a rien renvoyé")
+	for k = 2, #fins do
+		assert(fins[k] >= fins[k - 1], "les sorties sont renvoyées de la plus récente à la plus ancienne : "
+			.. "celui qui demande sauterait par-dessus les autres, perdues pour toujours")
+	end
+	assert(fins[1] <= base + 2 * 3600, "la plus ancienne du créneau n'est pas partie en premier")
+end)
+
+Etape("la pastille compte les sorties des autres depuis ma dernière visite", function()
+	local c = db.instances[GUILDE]
+	c.vu = 0
+	local n = ns.NouveautesInstances()
+	assert(n > 0, "aucune nouveauté comptée")
+	-- les sorties où j'étais ne comptent pas : je les connais
+	local mienne = Sorties()[1]
+	c.vu = 0
+	local avecMoi = 0
+	for _, s in pairs(c.s) do if s.m["Miko-Forever"] then avecMoi = avecMoi + 1 end end
+	local total = 0
+	for _ in pairs(c.s) do total = total + 1 end
+	assert(n == total - avecMoi, ("compté %d, attendu %d"):format(n, total - avecMoi))
+	-- ouvrir la page remet le compteur à zéro
+	local p = client.CreerPage()(UIParent)
+	p.Ouvrir()
+	assert(ns.NouveautesInstances() == 0, "la pastille ne retombe pas après la visite")
+end)
+
+Etape("une sortie finie et calmée est écrite une fois au fil d'activité", function()
+	-- la sortie en cours se termine : je quitte l'instance
+	instance = nil
+	OnEvent(ev, "ZONE_CHANGED_NEW_AREA")
+	local avant = #Fil()
+	-- avant REPRISE, rien n'est écrit : tout le monde n'a pas encore reçu les mêmes données
+	client.Avancer(60)
+	for _ = 1, 2 do OnUpdate(ev, 10) end
+	assert(#Fil() == avant, "la sortie est écrite au fil avant que les données soient calmées")
+	-- passé REPRISE, la ligne part
+	client.Avancer(16 * 60)
+	for _ = 1, 2 do OnUpdate(ev, 10) end
+	local ligne
+	for _, x in ipairs(Fil()) do if x.g == "I" then ligne = x end end
+	assert(ligne, "aucune ligne « I » au fil d'activité")
+	assert(ligne.v:find("Les Mortemines", 1, true), "la ligne ne nomme pas l'instance : " .. ligne.v)
+	assert(ns.PhraseActivite(ligne):find("Les Mortemines", 1, true), "la phrase du fil est muette")
+	-- et une seule : le deuxième passage n'en rajoute pas
+	local n = 0
+	for _, x in ipairs(Fil()) do if x.g == "I" then n = n + 1 end end
+	for _ = 1, 3 do OnUpdate(ev, 10) end
+	local apres = 0
+	for _, x in ipairs(Fil()) do if x.g == "I" then apres = apres + 1 end end
+	assert(apres == n, "la même sortie est écrite deux fois au fil")
+end)
+
+Etape("les sorties déjà vieilles ne sont pas déversées dans le fil", function()
+	local avant = 0
+	for _, x in ipairs(Fil()) do if x.g == "I" then avant = avant + 1 end end
+	-- les trente sorties reçues plus haut ont vingt jours : marquées, jamais écrites
+	for _ = 1, 3 do OnUpdate(ev, 10) end
+	local apres = 0
+	for _, x in ipairs(Fil()) do if x.g == "I" then apres = apres + 1 end end
+	assert(apres == avant, "des sorties vieilles de vingt jours ont inondé le fil")
+end)
+
 Etape("le diagnostic parle des instances", function()
 	local lignes = {}
 	ns.DiagInstances(function(l) lignes[#lignes + 1] = l end)
-	assert(lignes[1] and lignes[1]:find("2 sortie"), "diagnostic : " .. tostring(lignes[1]))
+	assert(lignes[1] and lignes[1]:find("sortie%(s%) gardée%(s%)"), "diagnostic : " .. tostring(lignes[1]))
 end)
 
 os.exit(client.Bilan() and 0 or 1)

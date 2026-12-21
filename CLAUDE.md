@@ -192,7 +192,7 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   `ns.NoterActivite(genre, clé, valeur)` ; la page a des onglets, un module en ajoute un avec
   `ns.AjouterVueActivite(nom, creer, id)`), `GuildUpIns` (historique des instances faites en guilde,
   `GuildUp_Instances.lua`, 7.16.0, section « Instances » du menu depuis la 7.18.0 (onglet de la page Activité
-  avant) : une sortie dès que deux membres de la
+  avant ; sa pastille compte les sorties des autres depuis la dernière visite, `ns.NouveautesInstances`) : une sortie dès que deux membres de la
   guilde sont dans le même groupe en donjon ou en raid ; `S` sortie, `M` membres, `B` boss, `L` butin d'un membre lu
   dans `CHAT_MSG_LOOT` (vert et mieux, envoyé par le membre lui-même, ou par les autres s'il n'a pas l'addon), `Q`
   à la connexion ; deux sorties de la même instance qui se chevauchent sont fusionnées, la seconde devient un alias), `GuildUpNpd` (mode calme « ne pas déranger », `GuildUp_Calme.lua` : `ns.NePasDeranger()` coupe les bulles dans

@@ -38,7 +38,7 @@ local MAX_RELAIS = 60           -- entrées renvoyées à un membre qui revient
 local RATTRAPAGE = 14 * 86400   -- on ne redemande jamais plus loin
 local PODIUM = 7 * 86400
 local AFFICHEES = 120           -- lignes du fil au plus
-local GENRES = { N = true, M = true, P = true, D = true, T = true, W = true, R = true }
+local GENRES = { N = true, M = true, P = true, D = true, T = true, W = true, R = true, I = true }
 
 local Normaliser = ns.Normaliser
 local NomJoueur = ns.NomJoueur -- (affichage : « Pseudo (Prénom) »)
@@ -76,6 +76,8 @@ local function Doublon(e, t, g, q, v)
 	if e.g ~= g or e.q ~= q or e.v ~= v then return false end
 	if g == "D" then return math.abs(e.t - t) < 86400 end
 	if g == "T" then return math.abs(e.t - t) < 600 end
+	-- une sortie en instance : chaque participant écrit la même ligne, à quelques secondes près
+	if g == "I" then return math.abs(e.t - t) < 3600 end
 	return true -- un niveau, un métier ou un palier ne s'atteint qu'une fois
 end
 
@@ -113,7 +115,8 @@ local function Ajouter(t, g, q, v)
 end
 
 -- Une de mes nouvelles entre dans le fil : la carte des souvenirs la garde si elle le mérite
--- (GuildUp_Souvenirs.lua : niveaux ronds, métiers, paliers, tirages gagnés, à ma position)
+-- (GuildUp_Souvenirs.lua : niveaux ronds, métiers, paliers, tirages gagnés, à ma position ; rien pour le genre
+-- « I », les sorties en instance : un souvenir se pose à la position du joueur et hors instance)
 local function Souvenir(genre, cle, valeur)
 	if cle == MaCle() and ns.MonSouvenir then ns.MonSouvenir(genre, valeur) end
 end
@@ -265,6 +268,14 @@ local function Phrase(e)
 		local pnj = tonumber(e.v)
 		local nom = (pnj and ns.NomWowdex and ns.NomWowdex(pnj)) or "un monstre rare"
 		return ("%s a capturé %s%s|r, une première pour le WoWdex de la guilde"):format(qui, OR, nom)
+	elseif e.g == "I" then
+		local membres, boss, minutes, instance = e.v:match("^(%d+):(%d+):(%d+):(.+)$")
+		if not membres then return ("%s a fait une instance en guilde"):format(qui) end
+		local autres = (tonumber(membres) or 1) - 1
+		local avec = autres > 0 and ((" et %d autre%s"):format(autres, autres > 1 and "s" or "")) or ""
+		local n = tonumber(boss) or 0
+		return ("%s%s %s fait %s%s|r : %s, %s min"):format(qui, avec, autres > 0 and "ont" or "a", OR,
+			instance, n > 0 and (n .. (n > 1 and " boss vaincus" or " boss vaincu")) or "aucun boss", minutes)
 	elseif e.g == "R" then
 		local pnj = tonumber(e.v)
 		local nom = (pnj and ns.NomWowdex and ns.NomWowdex(pnj)) or "un monstre rare"
@@ -276,7 +287,7 @@ ns.PhraseActivite = Phrase
 
 -- « 3 montées de niveau, 1 don, 1 tirage gagné »
 local function Resume(liste)
-	local n = { N = 0, M = 0, P = 0, D = 0, T = 0, W = 0, R = 0 }
+	local n = { N = 0, M = 0, P = 0, D = 0, T = 0, W = 0, R = 0, I = 0 }
 	for _, e in ipairs(liste) do n[e.g] = (n[e.g] or 0) + 1 end
 	local mots = {}
 	local function Mot(nombre, un, plusieurs)
@@ -287,6 +298,7 @@ local function Resume(liste)
 	Mot(n.D, "demande honorée", "demandes honorées")
 	Mot(n.T, "tirage gagné", "tirages gagnés")
 	Mot(n.W + n.R, "capture rare", "captures rares")
+	Mot(n.I, "sortie en instance", "sorties en instance")
 	return table.concat(mots, ", ")
 end
 

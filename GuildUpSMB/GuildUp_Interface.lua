@@ -78,7 +78,8 @@ local SECTIONS = {
 	{ id = "evenements", nom = "Événements", icone = "Interface\\Icons\\INV_Misc_PocketWatch_01" },
 	{ id = "activite", nom = "Activité", icone = "Interface\\Icons\\INV_Misc_Note_01", neutre = true,
 		badge = function() return ns.NouveautesActivite and ns.NouveautesActivite() or 0 end },
-	{ id = "instances", nom = "Instances", icone = "Interface\\Icons\\INV_Misc_Key_03" },
+	{ id = "instances", nom = "Instances", icone = "Interface\\Icons\\INV_Misc_Key_03", neutre = true,
+		badge = function() return ns.NouveautesInstances and ns.NouveautesInstances() or 0 end },
 	{ id = "stats", nom = "Statistiques", icone = "Interface\\Icons\\INV_Misc_PocketWatch_02" },
 	{ id = "aide", nom = "Aide", icone = "Interface\\Icons\\INV_Misc_QuestionMark", neutre = true },
 }

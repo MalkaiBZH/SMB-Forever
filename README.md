@@ -276,9 +276,14 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 - **Instances** (`/smb instances`, 7.16.0 ; sa propre section du menu depuis la 7.18.0, onglet de la page
   Activité avant) : l'historique des donjons et raids faits en guilde. Une sortie est notée dès que deux membres
   de la guilde au moins sont dans le même groupe dans une instance ; on y retrouve la date, la durée, les
-  membres, les boss vaincus et le butin (vert et mieux) des membres, lu dans les messages de butin. Chacun envoie
-  son butin et celui des membres sans l'addon ; les sorties sont gardées 60 jours et renvoyées à la connexion par
-  un membre en ligne. Le tableau « Butin par membre » (7.17.0) compte les objets verts, bleus et épiques reçus
+  membres, les boss vaincus **dans l'ordre où ils sont tombés** (7.19.0) et le butin (vert et mieux) des membres,
+  lu dans les messages de butin ; chaque objet indique le boss qui venait de tomber. Le meilleur temps de la
+  guilde sur l'instance est rappelé sous la sortie choisie. Chacun envoie son butin et celui des membres sans
+  l'addon ; les sorties sont gardées 60 jours et renvoyées à la connexion par un membre en ligne, **des plus
+  anciennes aux plus récentes** pour que plusieurs connexions comblent une longue absence (7.19.0 : avant, seules
+  les dix dernières arrivaient et le reste était perdu). Une sortie finie laisse une ligne dans le fil
+  d'activité, et l'entrée du menu porte une pastille quand les autres ont fait des sorties depuis ta dernière
+  visite. Le tableau « Butin par membre » (7.17.0) compte les objets verts, bleus et épiques reçus
   par chaque personnage sur toutes ces sorties.
 - **Statistiques** (`/smb stats`) : la présence de la guilde pour choisir le moment des sorties. Toutes les 10 minutes,
   chaque addon connecté relève le nombre de membres en ligne (liste de guilde du jeu, addon ou pas) ; les relevés sont

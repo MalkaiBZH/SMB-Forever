@@ -10,7 +10,8 @@
 -- (une mort, une réparation) continue la même sortie ; entrer dans une instance où un coéquipier de la guilde a
 -- déjà commencé une sortie, aussi.
 -- Chaque participant qui a l'addon note la sortie de son côté : l'instance, le début et la fin, les membres de la
--- guilde du groupe, les boss vaincus (ENCOUNTER_END réussi, BOSS_KILL) et le butin des membres de la sortie lu dans
+-- guilde du groupe, les boss vaincus avec leur heure (ENCOUNTER_END réussi, BOSS_KILL) et le butin des membres de
+-- la sortie lu dans
 -- le chat (CHAT_MSG_LOOT, « X reçoit le butin : [objet] »), de qualité QUALITE_MIN (verte) ou mieux. Le butin des
 -- joueurs hors guilde n'est pas gardé.
 -- Chacun envoie son propre butin, et celui des membres qui n'ont pas l'addon (ns.VersionMembre : pas annoncé
@@ -20,7 +21,8 @@
 --
 -- Gardé dans GuildUpDB.instances[guilde] = { s = { [id] = sortie }, alias = { [id reçu] = id gardé } }, commun aux
 -- personnages du compte ; sortie = { id, i = numéro de l'instance, n = nom, d = début, f = fin, m = { [clé] = true },
--- b = { [boss] = true }, l = { { q = clé, o = objet, n = nombre, t = heure, k = qualité }, … } }. Au plus
+-- b = { [boss] = heure }, l = { { q = clé, o = objet, n = nombre, t = heure, k = qualité }, … },
+-- vu = dernière fois que j'ai ouvert la page, j = { [id] = true } les sorties déjà écrites au fil }. Au plus
 -- MAX_SORTIES sorties, oubliées OUBLI secondes après leur fin. La qualité k n'est jamais envoyée : chacun la lit
 -- dans le jeu (ns.InfoObjet) et la garde. Elle sert au tableau « Butin par membre » de l'onglet (objets verts,
 -- bleus et épiques de chaque personnage sur toutes les sorties gardées ; ns.ButinParMembre).
@@ -28,24 +30,38 @@
 -- Réseau (canal GUILD, préfixe "GuildUpIns" ; nombres en base 36, id = « début-instance ») :
 --   S~id~instance~début~fin~nom          une sortie (redite toutes les RAPPEL secondes tant qu'elle dure, et à la fin)
 --   M~id~clé,clé,…                       ses membres de la guilde (en morceaux, ajoutés à ceux qu'on connaît)
---   B~id~boss,boss,…                     ses boss vaincus
+--   B~id~boss:secondes,…               ses boss vaincus, et quand (secondes depuis le début de la sortie).
+--                                      Un « boss » sans « :secondes » est accepté : c'est le format d'avant
+--                                      la 7.19.0, gardé pour les membres qui n'ont pas encore mis à jour.
 --   L~id~clé~objet:nombre:secondes,…     le butin d'un membre (secondes depuis le début de la sortie)
 --   Q~depuis                             « renvoyez-moi les sorties » (une minute après la connexion) ; le relais
---                                        (ns.EstLeRelais) renvoie celles qui ont fini après « depuis », les
---                                        MAX_RELAIS plus récentes, chacune en entier (S, M, B, L)
+--                                        (ns.EstLeRelais) renvoie celles qui ont fini après « depuis »,
+--                                        **les MAX_RELAIS plus anciennes** du créneau, chacune en entier
+--                                        (S, M, B, L). Les plus anciennes, et pas les plus récentes : celui
+--                                        qui demande repart de la fin de la sortie la plus récente qu'il
+--                                        connaît, donc envoyer les récentes d'abord ferait sauter son
+--                                        « depuis » par-dessus les autres, perdues pour toujours. En
+--                                        remontant le temps pas à pas, chaque connexion comble la suite.
+--
+-- Une sortie finie depuis plus de REPRISE secondes et vieille de moins de FIL_RECENT est écrite une fois au fil
+-- d'activité (ns.NoterActivite, genre « I ») : au bout de ce délai tout le monde a reçu les mêmes membres, boss et
+-- butin, donc chacun calcule la même ligne et le fil n'en garde qu'une. Les sorties plus vieilles (celles qu'un
+-- nouveau venu reçoit d'un coup) sont marquées comme déjà écrites sans rien écrire, pour ne pas inonder le fil.
+-- Pas de souvenir : GuildUp_Souvenirs.lua ne pose les siens qu'à la position du joueur et hors instance.
 
 local NOM_ADDON, ns = ...
 
 local PREFIXE = "GuildUpIns"
 local OUBLI = 60 * 86400          -- une sortie est oubliée 60 jours après sa fin
 local MAX_SORTIES = 100
-local MAX_RELAIS = 10             -- sorties renvoyées à un membre qui se connecte
+local MAX_RELAIS = 25             -- sorties renvoyées à un membre qui se connecte (les plus anciennes du créneau)
 local REPRISE = 15 * 60           -- ressortir puis revenir moins de 15 min après : la même sortie
 local ECART_BUTIN = 20            -- le même objet vu par deux membres à 20 s près : le même butin
 local QUALITE_MIN = 2             -- verte et mieux
 local VERIF = 5                   -- secondes entre deux regards sur le groupe
 local RAPPEL = 300                -- une sortie en cours redit son heure de fin toutes les 5 min
 local RATTRAPAGE = 14 * 86400     -- on ne redemande jamais plus loin
+local FIL_RECENT = 3600           -- au-delà, une sortie finie n'est plus écrite au fil d'activité
 
 local Normaliser = ns.Normaliser
 local NomJoueur = ns.NomJoueur -- (affichage : « Pseudo (Prénom) »)
@@ -73,6 +89,7 @@ local function Coffre()
 	if type(c) ~= "table" then c = {}; db.instances[guilde] = c end
 	if type(c.s) ~= "table" then c.s = {} end
 	if type(c.alias) ~= "table" then c.alias = {} end
+	if type(c.j) ~= "table" then c.j = {} end
 	return c
 end
 
@@ -101,6 +118,9 @@ local function Oublier(c)
 	end
 	for id, vers in pairs(c.alias) do
 		if not c.s[vers] then c.alias[id] = nil end
+	end
+	for id in pairs(c.j) do
+		if not c.s[id] then c.j[id] = nil end
 	end
 end
 
@@ -142,6 +162,29 @@ local function Liste(ensemble)
 	return l
 end
 
+-- Les boss dans l'ordre où ils sont tombés (s.b[nom] = heure ; 0 pour ceux reçus au format d'avant la 7.19.0,
+-- qui restent donc en tête, faute de mieux). Rend { { nom, t }, … }.
+local function BossEnOrdre(s)
+	local l = {}
+	for nom, quand in pairs(s.b or {}) do
+		l[#l + 1] = { nom = nom, t = tonumber(quand) or 0 }
+	end
+	table.sort(l, function(a, b)
+		if a.t ~= b.t then return a.t < b.t end
+		return a.nom < b.nom
+	end)
+	return l
+end
+
+-- Le dernier boss tombé avant cette heure (pour rattacher un objet à un boss) ; nil si aucun
+local function BossAvant(s, quand)
+	local trouve
+	for _, x in ipairs(BossEnOrdre(s)) do
+		if x.t > 0 and x.t <= quand then trouve = x.nom else break end
+	end
+	return trouve
+end
+
 local function MajVue()
 	if vue and vue:IsVisible() and vue.Maj then vue.Maj() end
 end
@@ -176,9 +219,11 @@ local function EnvoyerMembres(s)
 end
 
 local function EnvoyerBoss(s)
-	local noms = {}
-	for _, b in ipairs(Liste(s.b)) do noms[#noms + 1] = Propre(b) end
-	EnvoyerEnMorceaux("B~" .. s.id .. "~", noms, 200)
+	local mots = {}
+	for _, x in ipairs(BossEnOrdre(s)) do
+		mots[#mots + 1] = Propre(x.nom) .. ":" .. Base36(math.max(0, math.floor(x.t - s.d)))
+	end
+	EnvoyerEnMorceaux("B~" .. s.id .. "~", mots, 200)
 end
 
 -- le butin d'un membre : entrees = { { o, n, t }, … }
@@ -220,7 +265,9 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		for _, s in pairs(c.s) do
 			if type(s) == "table" and s.f > depuis then liste[#liste + 1] = s end
 		end
-		table.sort(liste, function(a, b) return a.f > b.f end)
+		-- les plus anciennes d'abord : « depuis » n'avance alors que d'un paquet, et la connexion suivante
+		-- réclame la suite. En envoyant les plus récentes, tout ce qui est entre les deux était perdu.
+		table.sort(liste, function(a, b) return a.f < b.f end)
 		for k = 1, math.min(#liste, MAX_RELAIS) do EnvoyerTout(liste[k]) end
 		return
 	elseif genre == "S" then
@@ -237,7 +284,18 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		local id, liste = msg:match("^B~([%w%-]+)~(.+)$")
 		local s = Trouver(c, id)
 		if not s then return end
-		for nom in liste:gmatch("[^,]+") do s.b[nom] = true end
+		local debut = tonumber((id:match("^(%w+)%-")) or "", 36) or s.d
+		for bout in liste:gmatch("[^,]+") do
+			local nom, quand = bout:match("^(.-):(%w+)$")
+			if nom and nom ~= "" then
+				quand = debut + (tonumber(quand, 36) or 0)
+			else
+				nom, quand = bout, 0 -- format d'avant la 7.19.0 : on ne sait pas quand
+			end
+			local avant = tonumber(s.b[nom])
+			-- la première heure connue gagne (0 = inconnue, qu'une vraie heure remplace)
+			if s.b[nom] == nil or (avant or 0) == 0 then s.b[nom] = quand end
+		end
 	elseif genre == "L" then
 		local id, q, liste = msg:match("^L~([%w%-]+)~([^~]+)~(.+)$")
 		local s = Trouver(c, id)
@@ -392,8 +450,8 @@ local function BossVaincu(nom)
 	if not nom or Secrete(nom) or nom == "" then return end
 	local c = Coffre()
 	local s = c and enCours and Trouver(c, enCours)
-	if not s or s.b[nom] then return end
-	s.b[nom] = true
+	if not s or (tonumber(s.b[nom]) or 0) > 0 then return end
+	s.b[nom] = Maintenant()
 	EnvoyerBoss(s)
 	MajVue()
 end
@@ -533,7 +591,57 @@ local function ButinParMembre()
 	end
 	return compte
 end
-ns.ButinParMembre = ButinParMembre
+ns.ButinParMembre = ButinParMembre -- (lu par outils/essais/instances.lua)
+
+-- Le meilleur temps de la guilde sur une instance, parmi les sorties gardées. Une sortie sans aucun boss ne
+-- compte pas : trois minutes pour aller chercher un corps feraient un record imbattable et absurde.
+local function MeilleurTemps(i)
+	local c = Coffre()
+	local duree, quand
+	for _, s in pairs(c and c.s or {}) do
+		if type(s) == "table" and s.i == i and next(s.b or {}) then
+			local d = (s.f or 0) - (s.d or 0)
+			if d > 0 and (not duree or d < duree) then duree, quand = d, s.d end
+		end
+	end
+	return duree, quand
+end
+
+-- Une sortie finie et calmée est écrite une fois au fil d'activité. La ligne est calculée à partir des données
+-- rangées, les mêmes chez tout le monde au bout de REPRISE, et notée sous la clé du premier membre dans l'ordre
+-- alphabétique : chacun écrit donc exactement la même, et le fil n'en garde qu'une (GuildUp_Journal.lua).
+local function EcrireAuFil()
+	local c = Coffre()
+	if not c or not ns.NoterActivite then return end
+	local maintenant = Maintenant()
+	for id, s in pairs(c.s) do
+		if type(s) == "table" and not c.j[id] and id ~= enCours and (s.f or 0) + REPRISE < maintenant then
+			c.j[id] = true
+			-- une sortie déjà vieille (celles qu'un nouveau venu reçoit d'un coup) : marquée, mais pas écrite
+			if maintenant - s.f <= FIL_RECENT then
+				local membres = Liste(s.m)
+				local boss = 0
+				for _ in pairs(s.b or {}) do boss = boss + 1 end
+				if #membres >= 2 then
+					ns.NoterActivite("I", membres[1], ("%d:%d:%d:%s"):format(#membres, boss,
+						math.max(1, math.floor((s.f - s.d) / 60)), NomInstance(s)))
+				end
+			end
+		end
+	end
+end
+
+-- Pour la pastille du menu : les sorties finies depuis ma dernière visite de la page, où je n'étais pas (celles
+-- que j'ai faites, je les connais déjà)
+ns.NouveautesInstances = function()
+	local c = Coffre()
+	if not c then return 0 end
+	local vu, moi, n = tonumber(c.vu) or 0, MaCle(), 0
+	for _, s in pairs(c.s) do
+		if type(s) == "table" and (s.f or 0) > vu and not (moi and s.m[moi]) then n = n + 1 end
+	end
+	return n
+end
 
 -- les sorties, de la plus récente à la plus ancienne
 local function Sorties()
@@ -759,13 +867,22 @@ local function CreerVue(zone)
 		droite.titre:SetText(NomInstance(s))
 		droite.compte:SetText(s.id == enCours and "en cours" or "")
 		local jour = date and date("%d/%m à %H:%M", s.d) or ""
-		droite.sous:SetText(("Le %s · %s"):format(jour, Duree(s.f - s.d)))
+		local texte = ("Le %s · %s"):format(jour, Duree(s.f - s.d))
+		local record, quandRecord = MeilleurTemps(s.i)
+		if record and next(s.b or {}) and (s.f - s.d) <= record then
+			texte = texte .. " · |cfff1cf6bmeilleur temps de la guilde|r"
+		elseif record then
+			texte = texte .. ((" · record de la guilde : %s"):format(Duree(record)))
+			if quandRecord and date then texte = texte .. date(" (le %d/%m)", quandRecord) end
+		end
+		droite.sous:SetText(texte)
 		local noms = {}
 		for _, cle in ipairs(Liste(s.m)) do
 			noms[#noms + 1] = ns.NomMembreColore and ns.NomMembreColore(cle, cle) or NomJoueur(cle)
 		end
 		droite.membres:SetText("Avec : " .. (#noms > 0 and table.concat(noms, ", ") or "?"))
-		local boss = Liste(s.b)
+		local boss = {}
+		for _, x in ipairs(BossEnOrdre(s)) do boss[#boss + 1] = x.nom end
 		droite.boss:SetText(#boss > 0 and ("Boss vaincus : |cfff1cf6b" .. table.concat(boss, ", ") .. "|r")
 			or "Aucun boss vaincu noté.")
 		droite.titreButin:SetText(("Butin (%d)"):format(#s.l))
@@ -789,12 +906,16 @@ local function CreerVue(zone)
 			else
 				l.nom:SetText(texte or "chargement…")
 			end
-			l.qui:SetText(ns.NomMembreColore and ns.NomMembreColore(e.q, e.q) or NomJoueur(e.q))
+			local pour = ns.NomMembreColore and ns.NomMembreColore(e.q, e.q) or NomJoueur(e.q)
+			local tombeApres = BossAvant(s, e.t)
+			l.qui:SetText(tombeApres and (pour .. " |cff6b665c· " .. tombeApres .. "|r") or pour)
 			l:Show()
 		end
 		for k = #butin + 1, #droite.objets do droite.objets[k]:Hide() end
 		droite.aucunButin:SetShown(#butin == 0)
 		droite.liste:Hauteur(math.max(1, #butin * HAUT_OBJET))
+		local c = Coffre()
+		if c then c.vu = Maintenant() end -- la page est sous les yeux : plus rien de nouveau à signaler
 	end
 	f.Ouvrir = function() f.Maj() end
 	f.Sous = function()
@@ -831,8 +952,10 @@ ns.DiagInstances = function(L)
 	local n = 0
 	if c then for _ in pairs(c.s) do n = n + 1 end end
 	local i, nom = InstanceActuelle()
-	L(("instances : %d sortie(s) gardée(s) ; ici %s, %d membre(s) de la guilde dans le groupe ; sortie en cours %s")
-		:format(n, i and (tostring(nom or "?") .. " (" .. i .. ")") or "hors donjon et raid",
+	L(("instances : %d sortie(s) gardée(s), %d nouveauté(s) ; ici %s, %d membre(s) de la guilde dans le groupe ;"
+		.. " sortie en cours %s")
+		:format(n, ns.NouveautesInstances(), i and (tostring(nom or "?") .. " (" .. i .. ")")
+			or "hors donjon et raid",
 			i and #MembresDuGroupe() or 0, tostring(enCours or "aucune")))
 end
 
@@ -881,6 +1004,7 @@ ev:SetScript("OnUpdate", function(_, ecoule)
 	tic = tic + (ecoule or 0)
 	if tic < VERIF then return end
 	tic = 0
+	pcall(EcrireAuFil)
 	pcall(Verifier)
 end)
 
