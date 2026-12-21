@@ -154,10 +154,19 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   - `ns.Ecouter(préfixe, fonction, canaux)` : réception unique, canal `GUILD` par défaut.
   - `ns.Morceaux(mots, taille)` découpe une longue liste, `ns.Reassembleur(max)` la recompose.
   - `ns.StatsReseau()` donne les compteurs pour `/smb diag`.
-  - `ns.EstLeRelais(arrivant)` : un seul membre renvoie à l'arrivant ce qu'il a manqué. C'est le membre actif à la
-    version la plus récente (`ns.VersionMembre`, une version inconnue compte comme la plus vieille), puis la plus petite
-    clé (7.15.1). Chacun décide pour lui-même avec la même règle : ne pas y ajouter de critère que les autres membres
-    ne connaissent pas.
+  - `ns.ARenvoyer(liste, depuis, max, Quand)` → `premier, dernier` : la tranche qu'un relais renvoie à qui réclame ce
+    qu'il a manqué, **du plus ancien au plus récent**, au plus `max` entrées (`0, -1` quand il n'y a rien, donc une
+    boucle `for i = premier, dernier` qui ne tourne pas). `Quand(entrée)` donne la date, `e.t` par défaut ; la liste
+    doit être rangée par date croissante. **Ne jamais renvoyer les plus récents d'abord** : celui qui réclame repart
+    de la date du plus récent qu'il connaît, donc tout ce qui précède serait perdu pour de bon (7.19.0 pour les
+    instances, 7.20.0 pour les souvenirs et le fil). Un module dont la liste n'est pas rangée par date fait le tri
+    chez lui (`GuildUp_Instances.lua`). Couvert par `outils/essais/reseau.lua`, qui vérifie aussi que la copie du
+    faux client s'accorde avec celle-ci.
+  - `ns.EstLeRelais(arrivant)` : un seul membre renvoie à l'arrivant ce qu'il a manqué. C'est un membre actif à la
+    version la plus récente (`ns.VersionMembre`, une version inconnue compte comme la plus vieille) ; parmi ceux-là,
+    celui que désigne une empreinte de la clé de l'arrivant (7.20.0), pour que la charge tourne au lieu de tomber
+    toujours sur la plus petite clé. Chacun décide pour lui-même avec la même règle : ne pas y ajouter de critère que
+    les autres membres ne connaissent pas.
   - Ne jamais appeler `SendAddonMessage` ni écouter `CHAT_MSG_ADDON` ailleurs.
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,

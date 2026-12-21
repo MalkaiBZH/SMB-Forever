@@ -339,6 +339,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 | `/smb jeux` | Jeux de la guilde (tirage au sort, Bizkit, WoWTUS) |
 | `/smb bizkit` | Le Bizkit, jeu de dés de la guilde |
 | `/smb wowtus` | Le WoWTUS de la guilde : le mot du jour, à trouver en vol (aussi `/smb motus`) |
+| `/smb wowtus corriger` | Renvoie tes totaux du WoWTUS à la guilde, pour réparer un chiffre faux chez les autres |
 | `/smb evenements` | Créer un événement de guilde |
 | `/smb encyclo` | Encyclopédie |
 | `/smb sos` | Appeler la guilde à l'aide |

@@ -1,4 +1,6 @@
 -- GuildUpSMB : réseau commun à tous les modules (chargé juste après GuildUp_Outils.lua, voir le .toc).
+--   * ns.ARenvoyer : la tranche qu'un relais doit renvoyer à qui réclame ce qu'il a manqué, du plus ancien
+--     au plus récent (sans quoi le demandeur saute par-dessus ce qu'on ne lui a pas envoyé, perdu pour de bon)
 --   * une seule file d'envoi des messages d'addon (le jeu en limite le nombre par seconde), en deux
 --     voies : les messages courants d'abord, les longs envois de rattrapage derrière (voir plus bas) ;
 --   * une seule réception (ns.Ecouter) : inscription du préfixe, canal vérifié, aiguillage par préfixe ;
@@ -206,16 +208,28 @@ end
 -- moins de 10 min, et pas hors ligne d'après la liste de guilde). « exclu » : le membre qui vient de se
 -- connecter. Depuis la 7.15.1, c'est celui qui a la version la plus récente de l'addon (ns.VersionMembre,
 -- une version inconnue compte comme la plus vieille), et à version égale la plus petite clé : un relais
--- resté sur une vieille version ne connaît pas les messages récents et ne les relaierait pas. Chacun
--- décide pour lui-même avec la même règle ; une vieille version qui suit encore l'ancienne règle (la plus
--- petite clé seule) peut se croire relais en même temps : deux relais valent mieux qu'aucun.
+-- resté sur une vieille version ne connaît pas les messages récents et ne les relaierait pas. Parmi ceux qui
+-- ont cette version, le tour revient à celui que désigne la clé du demandeur : la charge tourne, au lieu de
+-- tomber toujours sur le même (jusqu'en 7.20.0 c'était la plus petite clé, donc un seul membre relayait pour
+-- toute la guilde, toute la soirée, et les rattrapages des sept modules s'empilaient chez lui).
+-- Chacun décide pour lui-même avec la même règle. Deux membres qui ne voient pas exactement les mêmes actifs
+-- peuvent se croire relais en même temps, ou aucun des deux pendant les dix minutes où l'un croit encore
+-- l'autre connecté : c'était déjà le cas avec la plus petite clé, et deux relais valent mieux qu'aucun.
 local ACTIF = 600
+
+-- une empreinte stable d'une clé, pour désigner le relais sans dépendre de l'ordre des tables
+local function Empreinte(cle)
+	local n = 0
+	for i = 1, #cle do n = (n * 31 + cle:byte(i)) % 1000003 end
+	return n
+end
 ns.EstLeRelais = function(exclu)
 	local moi = ns.MaCle and ns.MaCle()
 	if not moi then return true end
 	local Comparer = ns.ComparerVersions
 	local maVersion = ns.Version or "0"
 	local maintenant = GetTime()
+	local candidats = { moi } -- ceux qui ont la version la plus récente que je connaisse, moi compris
 	for cle, t in pairs(actifs) do
 		if maintenant - t > ACTIF then
 			actifs[cle] = nil
@@ -226,10 +240,33 @@ ns.EstLeRelais = function(exclu)
 				local sienne = ns.VersionMembre and ns.VersionMembre(cle)
 				ecart = Comparer(sienne or "0", maVersion)
 			end
-			if ecart > 0 or (ecart == 0 and cle < moi) then return false end
+			if ecart > 0 then return false end -- quelqu'un de plus à jour : c'est à lui de relayer
+			if ecart == 0 then candidats[#candidats + 1] = cle end
 		end
 	end
-	return true
+	table.sort(candidats) -- (le même ordre chez tout le monde, quel que soit l'ordre des tables)
+	return candidats[1 + (Empreinte(exclu or "") % #candidats)] == moi
+end
+
+-- La tranche à renvoyer à qui réclame ce qu'il a manqué : les éléments de « liste » (rangée du plus ancien au
+-- plus récent) plus récents que « depuis », au plus « max », **en partant du plus ancien**. Rend premier,
+-- dernier (0, -1 s'il n'y a rien à envoyer). Quand(e) donne la date d'un élément ; e.t par défaut.
+--
+-- Pourquoi du plus ancien au plus récent, et pas l'inverse : celui qui demande repart de la date du plus
+-- récent qu'il connaît. En lui envoyant les plus récents d'abord, son « depuis » saute par-dessus tous les
+-- autres, qui ne sont alors plus jamais réclamés — perdus pour de bon. En remontant le temps par paquets,
+-- chaque connexion comble la suite. Le bug a été trouvé dans les Instances (7.19.0), puis dans les souvenirs
+-- et le fil d'activité (7.20.0) : tout nouveau rattrapage passe par ici.
+-- (GuildUp_Instances.lua fait le même calcul chez lui : ses sorties ne sont pas rangées par date.)
+ns.ARenvoyer = function(liste, depuis, max, Quand)
+	Quand = Quand or function(e) return e.t end
+	depuis = tonumber(depuis) or 0
+	max = tonumber(max) or 0
+	if type(liste) ~= "table" or max < 1 then return 0, -1 end
+	local premier = 1
+	while premier <= #liste and (tonumber(Quand(liste[premier])) or 0) <= depuis do premier = premier + 1 end
+	if premier > #liste then return 0, -1 end
+	return premier, math.min(#liste, premier + max - 1)
 end
 
 -- Nombre de membres connectés qui ont GuildUpSMB, moi compris : un message reçu pendant la session

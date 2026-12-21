@@ -165,6 +165,17 @@ local ns = {
 	PositionMonde = function(carte, x, y) return x * 1000, y * 1000, 0 end,
 	MontrerAppelSurCarte = function(a) assert(type(a) == "table" and a.carte and a.x and a.y, "repère de carte incomplet") end,
 	EstLeRelais = function() return true end,
+	-- La même règle que ns.ARenvoyer de GuildUp_Reseau.lua, qui est remplacé ici : la tranche qu'un relais
+	-- renvoie, du plus ancien au plus récent. outils/essais/reseau.lua vérifie que les deux s'accordent.
+	ARenvoyer = function(liste, depuis, max, Quand)
+		Quand = Quand or function(e) return e.t end
+		depuis, max = tonumber(depuis) or 0, tonumber(max) or 0
+		if type(liste) ~= "table" or max < 1 then return 0, -1 end
+		local premier = 1
+		while premier <= #liste and (tonumber(Quand(liste[premier])) or 0) <= depuis do premier = premier + 1 end
+		if premier > #liste then return 0, -1 end
+		return premier, math.min(#liste, premier + max - 1)
+	end,
 	AfficherSurCarte = function(titre, groupes) assert(type(titre) == "string" and groupes[1].carte) end,
 	OuvrirInterface = function() end,
 	Son = function() end,

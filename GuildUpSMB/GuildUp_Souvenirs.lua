@@ -10,7 +10,8 @@
 --   "S~t~g~carte~x~y~valeur"        mon nouveau souvenir (t = heure du serveur en base 36)
 --   "Q~depuis"                      je me connecte : envoyez-moi les souvenirs plus récents (base 36)
 --   "E~t,g,membre,carte,x,y,valeur;…"  souvenirs (240 octets au plus par message), envoyés par le seul
---                                   relais (ns.EstLeRelais), 40 au plus ; tout le monde les lit
+--                                   relais (ns.EstLeRelais), 40 au plus et les plus anciens d'abord pour
+--                                   que plusieurs connexions comblent une longue absence ; tout le monde les lit
 -- Sur la carte du monde (dessin dans GuildUp_Carte.lua, ns.SouvenirsCarte) : un anneau coloré par
 -- souvenir sur la carte de la zone où il est arrivé (jaune : niveau ; orange : métier ; violet : tirage),
 -- date et phrase du fil d'activité au survol. /smb souvenirs les cache ou les montre (db.souvenirsCarte).
@@ -136,14 +137,17 @@ end
 -- Réseau
 --------------------------------------------------------------------------------
 
--- les souvenirs plus récents que « depuis » (les 40 derniers au plus), en messages de 240 octets
+-- les souvenirs plus récents que « depuis », les 40 **plus anciens** d'abord, en messages de 240 octets.
+-- Les plus anciens et non les plus récents : celui qui demande repart de la date de son souvenir le plus
+-- récent, donc lui envoyer les récents ferait sauter son « depuis » par-dessus les autres, qu'il ne
+-- réclamerait plus jamais. Et les souvenirs sont gardés sans limite de durée : ils seraient perdus pour de
+-- bon. En remontant le temps par paquets, chaque connexion comble la suite (ns.ARenvoyer, 7.20.0).
 local function Relayer(depuis)
 	local s = Souvenirs()
 	if not s then return end
-	local premier = #s + 1
-	while premier > 1 and s[premier - 1].t > depuis and #s - premier + 1 < MAX_RELAIS do premier = premier - 1 end
+	local premier, dernier = ns.ARenvoyer(s, depuis, MAX_RELAIS)
 	local msg = "E~"
-	for i = premier, #s do
+	for i = premier, dernier do
 		local e = s[i]
 		local mot = ("%s,%s,%s,%d,%.3f,%.3f,%s"):format(Base36(e.t), e.g, e.q, e.c, e.x, e.y, e.v)
 		if #msg + #mot + 1 > 240 and #msg > 2 then Envoyer(msg); msg = "E~" end

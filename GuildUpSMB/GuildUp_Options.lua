@@ -1320,7 +1320,12 @@ SlashCmdList.GUILDUP = function(msg)
 		if ns.MontrerBizkit then ns.MontrerBizkit() end
 		return
 	elseif cmd == "wowtus" or cmd == "motus" or cmd == "mot" then
-		if ns.MontrerWowtus then ns.MontrerWowtus() end
+		if (reste or ""):lower():find("corrig") or (reste or ""):lower():find("répar")
+			or (reste or ""):lower():find("repar") then
+			if ns.CorrigerMesTotaux then ns.CorrigerMesTotaux() end
+		elseif ns.MontrerWowtus then
+			ns.MontrerWowtus()
+		end
 		return
 	elseif cmd == "jeux" or cmd == "jeu" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("jeux") end

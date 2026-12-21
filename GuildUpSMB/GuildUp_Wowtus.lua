@@ -60,6 +60,16 @@
 --                                   parties et le temps le plus court l'emportent
 --   D~clé:jours de suite:dernier jour,…  séries encore vivantes (7.15.0), plusieurs membres par message ; la
 --                                   plus récente l'emporte, puis la plus longue
+--   C~points:mots:jour:parties:dernier jour:record:jour du record:série:dernier jour de série  « ma fiche de
+--                                   toujours est exactement celle-là » (7.20.0, /smb wowtus corriger) : chez les
+--                                   autres elle REMPLACE ce qu'ils avaient de moi, à la hausse comme à la
+--                                   baisse. C'est le seul chemin de réparation : T, M et D fusionnent par
+--                                   maximum, donc un total parti faux une fois se propageait et devenait
+--                                   définitif. Seul l'expéditeur fait autorité, et seulement sur sa propre
+--                                   fiche : un C reçu pour la clé de quelqu'un d'autre est ignoré. À noter que
+--                                   si c'est la fiche de l'intéressé qui est fausse, rien ne peut la
+--                                   recalculer : l'historique ne garde que JOURS_GARDES jours, la fiche est le
+--                                   seul cumul de longue durée.
 --   Q                               « renvoyez-moi vos scores », à la connexion, et en ouvrant l'onglet au plus
 --                                   une fois toutes les DELAI_DEMANDE secondes ; on répond S, H, G, T, M et D
 --                                   (les miens), et le relais (ns.EstLeRelais) renvoie en plus la partie de
@@ -620,6 +630,43 @@ local function RecevoirTotaux(msg)
 	if MajFenetre then MajFenetre() end
 end
 
+-- Ma fiche de toujours, telle qu'elle est chez moi, pour remplacer celle que les autres ont de moi. Réparation
+-- manuelle (/smb wowtus corriger) : T, M et D fusionnant par maximum, un chiffre gonflé chez un membre ne
+-- pouvait plus jamais redescendre.
+local function MorceauCorrection(t)
+	local function N(x) return x and Base36(math.floor(x)) or "" end
+	return ("%s:%s:%s:%s:%s:%s:%s:%s:%s"):format(N(t.p or 0), N(t.n or 0), N(t.d or 0),
+		N(NombreParties(t)), N(t.dj or 0), N(t.r), N(t.r and (t.rj or 0)), N(t.s), N(t.s and (t.sj or 0)))
+end
+
+ns.CorrigerMesTotaux = function()
+	local moi = MaCle()
+	local t = moi and Toujours()[moi]
+	if not t or not ns.EnvoyerAddon then
+		if ns.Erreur then ns.Erreur("WoWTUS : aucun total à envoyer pour l'instant.") end
+		return
+	end
+	ns.EnvoyerAddon(PREFIXE, "C~" .. MorceauCorrection(t), "GUILD")
+	print(("|cff3399ffSMB Forever|r : WoWTUS, tes totaux (%d points, %d mot(s) trouvé(s)) sont renvoyés à la "
+		.. "guilde ; ils remplaceront ce que les autres avaient de toi."):format(t.p or 0, t.n or 0))
+end
+
+-- Une correction reçue : elle ne vaut que pour la fiche de celui qui l'envoie, et elle remplace la nôtre
+local function RecevoirCorrection(msg, qui)
+	if not qui or HorsGuilde(qui) then return end
+	local p, n, d, j, dj, r, rj, s, sj = msg:sub(3):match("^(%w*):(%w*):(%w*):(%w*):(%w*):(%w*):(%w*):(%w*):(%w*)$")
+	if not p then return end
+	local function N(x) return (x ~= "" and tonumber(x, 36)) or nil end
+	local points = N(p)
+	if not points or points < 0 then return end
+	local tous = Toujours()
+	local ancienne = tous[qui]
+	tous[qui] = { p = points, n = N(n) or 0, d = N(d) or 0, j = N(j) or 0, dj = N(dj) or 0,
+		r = N(r), rj = N(rj), s = N(s), sj = N(sj),
+		parti = ancienne and ancienne.parti or nil }
+	if MajFenetre then MajFenetre() end
+end
+
 -- Parties jouées et meilleur temps (7.14.0) : « clé:parties:jour compté:secondes:jour du record », plusieurs
 -- par message ; les deux derniers champs sont vides sans mot trouvé. Un genre à part (M), pour que les
 -- versions qui lisent T ne voient rien changer.
@@ -824,6 +871,11 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	if msg:find("^D~") then
 		if qui == moi and not solo then return end
 		RecevoirSeries(msg)
+		return
+	end
+	if msg:find("^C~") then
+		if qui == moi and not solo then return end -- ma propre correction, déjà appliquée chez moi
+		RecevoirCorrection(msg, qui)
 		return
 	end
 	if msg:find("^T~") then

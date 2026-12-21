@@ -200,14 +200,16 @@ local function Envoyer(msg)
 	if ns.EnvoyerAddon then ns.EnvoyerAddon(PREFIXE, msg, "GUILD") end
 end
 
--- les entrées plus récentes que « depuis » (les 60 dernières au plus), en messages de 240 octets
+-- les entrées plus récentes que « depuis », les 60 **plus anciennes** d'abord, en messages de 240 octets :
+-- envoyer les plus récentes ferait avancer le « depuis » du demandeur par-dessus celles qu'on ne lui a pas
+-- envoyées, qu'il ne réclamerait plus jamais (ns.ARenvoyer, 7.20.0)
 local function Relayer(depuis)
 	local j = Journal()
 	if not j then return end
-	local e, premier = j.e, #j.e + 1
-	while premier > 1 and e[premier - 1].t > depuis and #e - premier + 1 < MAX_RELAIS do premier = premier - 1 end
+	local e = j.e
+	local premier, dernier = ns.ARenvoyer(e, depuis, MAX_RELAIS)
 	local msg = "E~"
-	for i = premier, #e do
+	for i = premier, dernier do
 		local x = e[i]
 		local mot = ("%s,%s,%s,%s"):format(Base36(x.t), x.g, x.q, x.v)
 		if #msg + #mot + 1 > 240 and #msg > 2 then Envoyer(msg); msg = "E~" end

@@ -434,6 +434,37 @@ Etape("classement de toujours : les points s'additionnent sans jamais repartir �
 	assert(tous["Vieux-Forever"] and tous["Vieux-Forever"].n == 25, "le total d'un ancien n'est pas gardé")
 	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s"):format(Base36(10), Base36(1), Base36(jour)), "GUILD", "Autre-Forever")
 	assert(tous["Ronan-Forever"].p == 9000, "un total plus petit a écrasé le bon")
+	-- 7.20.0 : seul l'intéressé peut corriger sa propre fiche, à la hausse comme à la baisse. Sans ça un
+	-- chiffre parti faux une fois ne pouvait plus jamais redescendre (T fusionne par maximum).
+	local function Correction(p, n, d, j, dj)
+		return ("C~%s:%s:%s:%s:%s::::"):format(Base36(p), Base36(n), Base36(d), Base36(j), Base36(dj))
+	end
+	ecouteur("GuildUpMot", Correction(1200, 12, jour, 14, jour), "GUILD", "Ronan-Forever")
+	assert(tous["Ronan-Forever"].p == 1200, ("la correction de l'intéressé n'a pas été prise : %d")
+		:format(tous["Ronan-Forever"].p))
+	assert(tous["Ronan-Forever"].n == 12, "les mots trouvés n'ont pas suivi la correction")
+	-- et elle ne vaut que pour l'expéditeur : la correction de la fiche d'un autre est ignorée
+	ecouteur("GuildUpMot", Correction(1, 1, jour, 1, jour), "GUILD", "Repare-Forever")
+	assert(tous["Ronan-Forever"].p == 1200, "un membre a corrigé la fiche d'un autre")
+	assert(tous["Repare-Forever"] and tous["Repare-Forever"].p == 1,
+		"un membre n'a pas pu corriger la sienne")
+	tous["Repare-Forever"] = nil
+	-- un total reçu ensuite, plus grand, reprend le dessus : la correction ne fige rien
+	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s"):format(Base36(1500), Base36(15), Base36(jour)),
+		"GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].p == 1500, "après correction, les totaux ne fusionnent plus")
+	-- ma propre commande envoie ma fiche, et elle tient dans un message
+	for i = #envoyes, 1, -1 do envoyes[i] = nil end
+	ns.CorrigerMesTotaux()
+	for _, m in ipairs(envoyes) do
+		if type(m) == "string" and m:find("^C~") then
+			assert(#m <= 255, "correction trop longue : " .. #m .. " octets")
+		end
+	end
+	-- on remet la fiche de Ronan comme elle était pour la suite de l'étape
+	ecouteur("GuildUpMot", ("T~Ronan-Forever:%s:%s:%s"):format(Base36(9000), Base36(40), Base36(jour)),
+		"GUILD", "Autre-Forever")
+	assert(tous["Ronan-Forever"].p == 9000 and tous["Ronan-Forever"].n == 40, "fiche mal remise")
 	-- l'onglet Toujours
 	local b = onglet.carteClassement.ongletToujours
 	b.__scripts.OnClick(b)
