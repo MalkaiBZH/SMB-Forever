@@ -1286,7 +1286,7 @@ SlashCmdList.GUILDUP = function(msg)
 	elseif cmd == "activite" or cmd == "activité" or cmd == "fil" or cmd == "podium" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("activite") end
 	elseif cmd == "instances" or cmd == "donjons" then
-		if ns.OuvrirInterface then ns.OuvrirInterface("activite", "instances") end
+		if ns.OuvrirInterface then ns.OuvrirInterface("instances") end
 		return
 	elseif cmd == "roll" or cmd == "tirage" then
 		-- (la saisie d'origine : « reste » est en minuscules, ce qui abîmerait un lien d'objet)

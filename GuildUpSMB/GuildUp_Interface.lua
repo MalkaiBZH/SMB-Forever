@@ -11,7 +11,9 @@
 --   (GuildUp_Carnet.lua : onglets Registre de GuildUp_Metiers.lua et Crafts), Quêtes (GuildUp_Quetes.lua),
 --   WoWdex (GuildUp_Wowdex.lua : le bestiaire à compléter), Guilde (GuildUp_Membres.lua), Jeux (GuildUp_Tirage.lua : onglet Tirage au sort), Événements
 --   (GuildUp_Evenements.lua), Activité (GuildUp_Journal.lua : fil d'activité et podium ; sa pastille
---   compte les nouveautés depuis la dernière visite), Statistiques (GuildUp_Stats.lua : présence de la
+--   compte les nouveautés depuis la dernière visite), Instances (GuildUp_Instances.lua : les donjons et
+--   raids faits en guilde et leur butin ; onglet d'Activité jusqu'en 7.17.1), Statistiques
+--   (GuildUp_Stats.lua : présence de la
 --   guilde par jour et par heure), et Options (GuildUp_Options.lua) en bas.
 -- Fournit ns.NouveautesGuilde() (pastille du médaillon), ns.BasculerInterface(), ns.OuvrirInterface(page),
 -- ns.MajInterface(), ns.DistanceMembre(cle) (distance d'un membre sur ma carte). Réglages :
@@ -76,6 +78,7 @@ local SECTIONS = {
 	{ id = "evenements", nom = "Événements", icone = "Interface\\Icons\\INV_Misc_PocketWatch_01" },
 	{ id = "activite", nom = "Activité", icone = "Interface\\Icons\\INV_Misc_Note_01", neutre = true,
 		badge = function() return ns.NouveautesActivite and ns.NouveautesActivite() or 0 end },
+	{ id = "instances", nom = "Instances", icone = "Interface\\Icons\\INV_Misc_Key_03" },
 	{ id = "stats", nom = "Statistiques", icone = "Interface\\Icons\\INV_Misc_PocketWatch_02" },
 	{ id = "aide", nom = "Aide", icone = "Interface\\Icons\\INV_Misc_QuestionMark", neutre = true },
 }

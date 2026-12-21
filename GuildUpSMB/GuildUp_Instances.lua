@@ -1,5 +1,7 @@
--- GuildUpSMB : historique des instances faites en guilde, avec leur butin (onglet « Instances » de la page
--- Activité ; préfixe "GuildUpIns").
+-- GuildUpSMB : historique des instances faites en guilde, avec leur butin (section « Instances » du menu,
+-- /smb instances ; préfixe "GuildUpIns"). C'était un onglet de la page Activité jusqu'en 7.17.1 : la vue a
+-- gardé sa forme, un cadre qui remplit la place qu'on lui donne, et CreerPage lui ajoute le titre et la ligne
+-- de sous-titre que la page Activité dessinait pour elle, avec la même géométrie (marge de 16, tête de 60).
 --
 -- Une sortie de guilde : je suis dans un donjon ou un raid (GetInstanceInfo : « party » ou « raid ») et au moins
 -- un autre membre de la guilde est dans mon groupe (deux membres au moins, moi compris). Elle commence quand
@@ -477,6 +479,7 @@ end
 -- L'onglet « Instances » de la page Activité
 --------------------------------------------------------------------------------
 
+local MARGE_PAGE, HAUT_TETE = 16, 60 -- (la géométrie de page du reste de l'addon)
 local MARGE_LISTE, LARGEUR_LISTE, HAUT_SORTIE, HAUT_OBJET = 12, 320, 52, 32
 local HAUT_COMPTEURS, HAUT_COMPTEUR, LARGEUR_COLONNE = 230, 22, 52
 -- les colonnes du butin par membre, aux couleurs de qualité du jeu
@@ -800,7 +803,27 @@ local function CreerVue(zone)
 	return f
 end
 
-if ns.AjouterVueActivite then ns.AjouterVueActivite("Instances", CreerVue, "instances") end
+-- La page du menu : le titre, le sous-titre, et la vue dessous, dans la place qu'elle avait comme onglet
+local function CreerPage(parent)
+	local UI = ns.UI
+	local p = CreateFrame("Frame", nil, parent)
+	p:SetAllPoints()
+	local titre = UI.Texte(p, "GameFontNormalLarge", UI.C.ors)
+	titre:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE_PAGE, -16)
+	titre:SetText("Instances de la guilde")
+	local sous = UI.Texte(p, "GameFontHighlightSmall", UI.C.gris)
+	sous:SetPoint("TOPLEFT", titre, "BOTTOMLEFT", 0, -4)
+	local zone = CreateFrame("Frame", nil, p)
+	zone:SetPoint("TOPLEFT", p, "TOPLEFT", MARGE_PAGE, -HAUT_TETE)
+	zone:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -MARGE_PAGE, MARGE_PAGE)
+	local f = CreerVue(zone)
+	sous:SetText(f.Sous and f.Sous() or "")
+	p.Maj = f.Maj
+	p.Ouvrir = f.Ouvrir
+	return p
+end
+
+if ns.AjouterPage then ns.AjouterPage("instances", CreerPage) end
 
 -- Pour /smb diag : ma sortie en cours et ce qu'on garde
 ns.DiagInstances = function(L)

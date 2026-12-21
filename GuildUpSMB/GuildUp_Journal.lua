@@ -25,7 +25,8 @@
 -- Mes propres nouvelles notées en direct partent aussi à la carte des souvenirs (ns.MonSouvenir,
 -- GuildUp_Souvenirs.lua), qui ne garde que les grands moments.
 -- La page a des onglets : le fil (et le podium), puis ceux que d'autres modules déclarent avec
--- ns.AjouterVueActivite(nom, creer, id) (7.16.0 : « Instances », GuildUp_Instances.lua) ;
+-- ns.AjouterVueActivite(nom, creer, id) ; plus aucun module ne s'en sert depuis la 7.18.0 (les Instances ont
+-- leur propre section dans le menu), et la barre d'onglets se cache d'elle-même tant qu'il n'y en a qu'un ;
 -- ns.OuvrirInterface("activite", id) ouvre l'onglet de cet id.
 
 local NOM_ADDON, ns = ...
