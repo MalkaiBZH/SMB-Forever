@@ -1,75 +1,13 @@
 -- GuildUpSMB : essai de la couche réseau (outils/essais/faux_client.lua).
--- Deux choses y sont vérifiées, toutes deux nées de la panne trouvée dans les Instances en 7.19.0 :
---   * ns.ARenvoyer, la tranche qu'un relais renvoie à qui réclame ce qu'il a manqué. Elle doit partir du PLUS
---     ANCIEN : celui qui demande repart de la date du plus récent qu'il connaît, donc lui envoyer les récents
---     d'abord ferait sauter son « depuis » par-dessus le reste, perdu pour de bon. L'essai rejoue plusieurs
---     connexions de suite et exige qu'une longue absence finisse par être comblée en entier.
---   * ns.EstLeRelais, qui désigne le relais. Il doit tourner selon la clé du demandeur : jusqu'en 7.20.0 c'était
---     toujours la plus petite clé, donc un seul membre relayait pour toute la guilde.
--- Le faux client garde une copie de ns.ARenvoyer pour les autres essais (il remplace la couche réseau) : on
--- vérifie ici qu'elle donne bien la même chose que la vraie, sinon le harnais mentirait.
+-- Le choix du relais (ns.EstLeRelais) : il doit tourner d'un demandeur à l'autre, et surtout quelqu'un doit
+-- toujours répondre, même quand les membres ne voient pas les mêmes actifs (ce que la 7.20.0 ratait) ; et la
+-- file de rattrapage : pas de doublon en attente, et rien de jeté derrière une fin de page.
 -- Usage, depuis la racine du dépôt :  lua outils/essais/reseau.lua GuildUpSMB
 local client = dofile((arg[0]:gsub("[^/\\]*$", "")) .. "faux_client.lua")
 local ns, cadres = client.ns, client.cadres
 local Charger, Etape = client.Charger, client.Etape
 
-local CopieDuFaux = ns.ARenvoyer -- avant que le vrai module la remplace
-
 Charger("GuildUp_Reseau.lua")
-
-Etape("le faux client et le vrai module calculent la même tranche", function()
-	assert(type(CopieDuFaux) == "function", "le faux client n'offre pas ns.ARenvoyer : "
-		.. "tout essai qui déclenche un relais casserait")
-	assert(type(ns.ARenvoyer) == "function", "GuildUp_Reseau.lua n'expose pas ns.ARenvoyer")
-	local liste = {}
-	for i = 1, 20 do liste[i] = { t = i * 10 } end
-	for _, cas in ipairs({ { 0, 5 }, { 0, 100 }, { 55, 3 }, { 200, 5 }, { 195, 2 } }) do
-		local a1, b1 = ns.ARenvoyer(liste, cas[1], cas[2])
-		local a2, b2 = CopieDuFaux(liste, cas[1], cas[2])
-		assert(a1 == a2 and b1 == b2, ("depuis %d, max %d : le vrai rend %d..%d, le faux %d..%d")
-			:format(cas[1], cas[2], a1, b1, a2, b2))
-	end
-end)
-
-Etape("la tranche part du plus ancien, jamais du plus récent", function()
-	local liste = {}
-	for i = 1, 20 do liste[i] = { t = i * 10 } end
-	local premier, dernier = ns.ARenvoyer(liste, 0, 5)
-	assert(premier == 1 and dernier == 5, ("attendu 1..5, vu %d..%d"):format(premier, dernier))
-	-- rien de plus récent que « depuis » : rien à envoyer, et la boucle « for i = premier, dernier » ne tourne pas
-	premier, dernier = ns.ARenvoyer(liste, 200, 5)
-	assert(premier > dernier, ("attendu une tranche vide, vu %d..%d"):format(premier, dernier))
-	-- le dernier élément seul
-	premier, dernier = ns.ARenvoyer(liste, 190, 5)
-	assert(premier == 20 and dernier == 20, ("attendu 20..20, vu %d..%d"):format(premier, dernier))
-	-- une liste plus courte que le plafond
-	premier, dernier = ns.ARenvoyer(liste, 0, 100)
-	assert(premier == 1 and dernier == 20, ("attendu 1..20, vu %d..%d"):format(premier, dernier))
-	-- des gardes
-	assert(select(1, ns.ARenvoyer(nil, 0, 5)) > select(2, ns.ARenvoyer(nil, 0, 5)), "liste absente mal gardée")
-	assert(select(1, ns.ARenvoyer(liste, 0, 0)) > select(2, ns.ARenvoyer(liste, 0, 0)), "plafond nul mal gardé")
-end)
-
-Etape("une longue absence finit par être comblée, connexion après connexion", function()
-	-- cent nouvelles pendant mon absence, un relais qui n'en renvoie que vingt-cinq à la fois
-	local liste = {}
-	for i = 1, 100 do liste[i] = { t = i * 10 } end
-	local recus, depuis, tours = {}, 0, 0
-	repeat
-		tours = tours + 1
-		local premier, dernier = ns.ARenvoyer(liste, depuis, 25)
-		if premier > dernier then break end
-		for i = premier, dernier do recus[#recus + 1] = liste[i].t end
-		-- à la connexion suivante, je repars de la date du plus récent que je connaisse
-		depuis = recus[#recus]
-	until tours > 10
-	assert(#recus == 100, ("%d nouvelles reçues sur 100 après %d connexions"):format(#recus, tours))
-	for i = 1, 100 do
-		assert(recus[i] == i * 10, "une nouvelle manque ou arrive dans le désordre, place " .. i)
-	end
-	-- quatre paquets de vingt-cinq, plus un tour pour constater qu'il ne reste rien
-	assert(tours == 5, "attendu 4 paquets de 25 pour 100 nouvelles (plus un tour à vide), vu " .. tours)
-end)
 
 --------------------------------------------------------------------------------
 -- Le choix du relais
@@ -106,6 +44,60 @@ Etape("le relais tourne selon le demandeur au lieu de tomber toujours sur la plu
 	end
 	-- et le demandeur lui-même n'est jamais compté comme relais possible pour sa propre demande
 	assert(ns.EstLeRelais("Aaa-Forever") ~= nil, "la désignation échoue quand le demandeur est actif")
+end)
+
+Etape("quelqu'un répond toujours, même si chacun ignore un des autres", function()
+	-- douze membres, chacun avec sa propre copie du module ; chacun ignore un des onze autres
+	local noms, copies = {}, {}
+	for i = 1, 12 do noms[i] = ("Membre%s-Forever"):format(string.char(64 + i)) end
+	for i, moi in ipairs(noms) do
+		local avant = #cadres
+		local copie = setmetatable({ MaCle = function() return moi end }, { __index = ns })
+		assert(loadfile((arg[1] or "GuildUpSMB") .. "/GuildUp_Reseau.lua"))("GuildUpSMB", copie)
+		copie.Ecouter("GuildUpEssai", function() end)
+		for k = avant + 1, #cadres do
+			local f = cadres[k]
+			if f.__scripts.OnEvent then
+				for j, autre in ipairs(noms) do
+					if j ~= i and j ~= (i * 5) % 12 + 1 then
+						f.__scripts.OnEvent(f, "CHAT_MSG_ADDON", "GuildUpEssai", "coucou", "GUILD", autre)
+					end
+				end
+			end
+		end
+		copies[i] = copie
+	end
+	local charge, reponses = {}, 0
+	for d = 1, 300 do
+		local n = 0
+		for i, copie in ipairs(copies) do
+			if copie.EstLeRelais("Demandeur" .. d .. "-Forever") then n = n + 1; charge[i] = (charge[i] or 0) + 1 end
+		end
+		assert(n >= 1, "personne ne répond au demandeur " .. d)
+		reponses = reponses + n
+	end
+	assert(reponses < 450, "trop de relais à la fois : " .. reponses .. " réponses pour 300 demandes")
+	for i = 1, 12 do
+		assert((charge[i] or 0) > 0 and charge[i] < 60, ("charge mal répartie : %s répond %d fois sur 300")
+			:format(noms[i], charge[i] or 0))
+	end
+end)
+
+Etape("la file de fond : pas de doublon en attente, et les nouveaux refusés quand elle est pleine", function()
+	IsInGuild = function() return true end
+	local fond = { fond = true }
+	ns.EnvoyerAddon("GuildUpEssai", "E~1", "GUILD", nil, fond)
+	ns.EnvoyerAddon("GuildUpEssai", "E~1", "GUILD", nil, fond)
+	assert(ns.StatsReseau():find("1 déjà envoyé"), "le même message attend deux fois : " .. ns.StatsReseau())
+	for i = 2, 205 do ns.EnvoyerAddon("GuildUpEssai", "E~" .. i, "GUILD", nil, fond) end
+	assert(ns.StatsReseau():find("5 débordé"), ns.StatsReseau())
+	local partis = {}
+	C_ChatInfo = { SendAddonMessage = function(_, msg) partis[#partis + 1] = msg; return 0 end }
+	local pompe
+	for _, f in ipairs(cadres) do if f.__scripts.OnUpdate then pompe = pompe or f end end
+	for _ = 1, 5 do client.Avancer(2); pompe.__scripts.OnUpdate(pompe, 2) end
+	assert(partis[1] == "E~1" and partis[5] == "E~5", "les plus anciens ne sont pas partis d'abord : "
+		.. table.concat(partis, " "))
 end)
 
 os.exit(client.Bilan() and 0 or 1)

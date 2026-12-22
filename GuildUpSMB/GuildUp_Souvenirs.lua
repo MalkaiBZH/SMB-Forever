@@ -10,8 +10,9 @@
 --   "S~t~g~carte~x~y~valeur"        mon nouveau souvenir (t = heure du serveur en base 36)
 --   "Q~depuis"                      je me connecte : envoyez-moi les souvenirs plus récents (base 36)
 --   "E~t,g,membre,carte,x,y,valeur;…"  souvenirs (240 octets au plus par message), envoyés par le seul
---                                   relais (ns.EstLeRelais), 40 au plus et les plus anciens d'abord pour
---                                   que plusieurs connexions comblent une longue absence ; tout le monde les lit
+--                                   relais (ns.EstLeRelais), par pages de 40 ; tout le monde les lit
+--   "F~demandeur~t~reste"           fin de la page (7.20.1, GuildUp_Rattrapage.lua) : le demandeur a tout
+--                                   jusqu'à t (gardé dans le champ « curseur » de la même table)
 -- Sur la carte du monde (dessin dans GuildUp_Carte.lua, ns.SouvenirsCarte) : un anneau coloré par
 -- souvenir sur la carte de la zone où il est arrivé (jaune : niveau ; orange : métier ; violet : tirage),
 -- date et phrase du fil d'activité au survol. /smb souvenirs les cache ou les montre (db.souvenirsCarte).
@@ -22,7 +23,7 @@ local NOM_ADDON, ns = ...
 
 local PREFIXE = "GuildUpSvn"
 local MAX = 400
-local MAX_RELAIS = 40
+local MAX_RELAIS = 40 -- souvenirs par page de rattrapage
 local NIVEAU_MAX = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60
 
 local Normaliser = ns.Normaliser
@@ -137,12 +138,10 @@ end
 -- Réseau
 --------------------------------------------------------------------------------
 
--- les souvenirs plus récents que « depuis », les 40 **plus anciens** d'abord, en messages de 240 octets.
--- Les plus anciens et non les plus récents : celui qui demande repart de la date de son souvenir le plus
--- récent, donc lui envoyer les récents ferait sauter son « depuis » par-dessus les autres, qu'il ne
--- réclamerait plus jamais. Et les souvenirs sont gardés sans limite de durée : ils seraient perdus pour de
--- bon. En remontant le temps par paquets, chaque connexion comble la suite (ns.ARenvoyer, 7.20.0).
-local function Relayer(depuis)
+local rattrapage = ns.Rattrapage({ envoyer = Envoyer, coffre = Souvenirs })
+
+-- une page de souvenirs plus récents que « depuis », les plus anciens d'abord, en messages de 240 octets
+local function Relayer(depuis, demandeur)
 	local s = Souvenirs()
 	if not s then return end
 	local premier, dernier = ns.ARenvoyer(s, depuis, MAX_RELAIS)
@@ -154,6 +153,8 @@ local function Relayer(depuis)
 		msg = msg .. (#msg > 2 and ";" or "") .. mot
 	end
 	if #msg > 2 then Envoyer(msg) end
+	local reste = premier <= dernier and dernier < #s
+	rattrapage.Clore(demandeur, reste and s[dernier].t or Maintenant(), reste)
 end
 
 local function Recevoir(prefixe, msg, canal, expediteur)
@@ -167,7 +168,9 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	elseif genre == "Q" then
 		local depuis = tonumber(suite, 36)
 		if not depuis or not pret or not (ns.EstLeRelais and ns.EstLeRelais(qui)) then return end
-		C_Timer.After(3 + math.random() * 4, function() Relayer(depuis) end)
+		C_Timer.After(3 + math.random() * 4, function() Relayer(depuis, qui) end)
+	elseif genre == "F" then
+		rattrapage.Recevoir(suite)
 	elseif genre == "E" then
 		for mot in suite:gmatch("[^;]+") do
 			local t, g, q, c, x, y, v = mot:match("^(%w+),(%u),([^,]+),(%d+),([%d%.]+),([%d%.]+),(.*)$")
@@ -184,8 +187,7 @@ ev:SetScript("OnEvent", function()
 	premiere = false
 	-- (la guilde et la liste de ses membres ne sont pas connues tout de suite)
 	C_Timer.After(30, function()
-		local s = Souvenirs()
-		if s then Envoyer("Q~" .. Base36(#s > 0 and s[#s].t or 0)) end
+		rattrapage.Demander()
 		pret = true
 	end)
 end)

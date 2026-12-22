@@ -32,7 +32,7 @@
 -- s[clé] = { v, k, d, t, r } (score de chaque membre ; r = rares et boss capturés, absent pour une version d'avant
 -- la 7.3.0), butin[pnj][clé] = { k = corps fouillés, o = { [objet] = n }, t = date } (le relevé de chaque autre
 -- membre ; le mien est lu dans mon WoWdex ; ceux d'un membre dont rien n'est arrivé depuis un an, ni relevé ni
--- score, sont oubliés à la connexion), curseurButin (rattrapage), r[pnj] = { c = membre, t = date, carte, x,
+-- score, sont oubliés à la connexion), curseurButin et curseur (rattrapage du butin et des découvertes), r[pnj] = { c = membre, t = date, carte, x,
 -- y } (dernier repérage d'un rare du monde), morts[pnj] = { c = membre, t = date } (dernière fois qu'un membre a
 -- vaincu ce rare : un repérage plus ancien que cette mort n'est plus montré).
 -- Taux de drop de la guilde = somme des relevés de chaque membre. Chaque relevé appartient à son membre et ses
@@ -66,7 +66,8 @@
 --                                     depuis quand il est mort. Pas de rattrapage non plus.
 --   "Q~jour"                          je me connecte : envoyez-moi les découvertes depuis ce jour
 --   "E~clé~pnj.jour,pnj.jour,…"       découvertes de la guilde, par le seul relais (ns.EstLeRelais), les plus
---                                     anciennes d'abord, 400 au plus par demande (la suite à la connexion suivante)
+--                                     anciennes d'abord, par pages de 400 (GuildUp_Rattrapage.lua)
+--   "G~demandeur~jour~reste"          fin de cette page (7.20.1) : le demandeur a tout jusqu'à la veille de ce jour
 --   "T~clé,vus,vaincus,dépouillés,t;…" scores des membres, par le même relais
 --   "U~clé,rares;…"                   rares et boss capturés des membres, par le même relais, après « T » (7.3.0)
 --   "P~t"                             je me connecte : envoyez-moi les relevés de butin changés depuis t
@@ -966,7 +967,9 @@ end
 
 local pret = false
 
-local function Relayer(depuis)
+local rattrapage = ns.Rattrapage({ envoyer = Envoyer, coffre = Guilde, lettre = "G" })
+
+local function Relayer(depuis, demandeur)
 	local g = Guilde()
 	if not g then return end
 	local liste = {}
@@ -975,7 +978,8 @@ local function Relayer(depuis)
 	end
 	table.sort(liste, function(a, b) if a.j ~= b.j then return a.j < b.j end return a.id < b.id end)
 	local parMembre, ordre = {}, {}
-	for i = 1, math.min(#liste, MAX_RELAIS) do
+	local premier, dernier = ns.ARenvoyer(liste, depuis - 1, MAX_RELAIS, function(x) return x.j end)
+	for i = premier, dernier do
 		local x = liste[i]
 		if not parMembre[x.c] then parMembre[x.c] = {}; ordre[#ordre + 1] = x.c end
 		local l = parMembre[x.c]
@@ -995,6 +999,9 @@ local function Relayer(depuis)
 		if s.r and (s.t or 0) >= limite then rares[#rares + 1] = ("%s,%d"):format(cle, s.r) end
 	end
 	EnvoyerMots("U~", rares, ";")
+	-- (un jour entier n'est jamais coupé : la suite commence au lendemain du dernier jour envoyé)
+	local reste = premier <= dernier and dernier < #liste
+	rattrapage.Clore(demandeur, reste and liste[dernier].j + 1 or Jour(), reste)
 end
 
 -- relevés de butin changés depuis « depuis » (de tous les membres, moi compris), les plus anciens d'abord, 300 au
@@ -1077,6 +1084,8 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		local depuis = tonumber(suite, 36)
 		if not depuis or not pret or not (ns.EstLeRelais and ns.EstLeRelais(qui)) then return end
 		C_Timer.After(8 + math.random() * 4, function() RelayerButin(depuis, qui) end)
+	elseif genre == "G" then
+		rattrapage.Recevoir(suite)
 	elseif genre == "F" then
 		local demandeur, t = suite:match("^([^~]+)~(%w+)$")
 		t = t and tonumber(t, 36)
@@ -1126,7 +1135,7 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	elseif genre == "Q" then
 		local depuis = tonumber(suite, 36)
 		if not depuis or not pret or not (ns.EstLeRelais and ns.EstLeRelais(qui)) then return end
-		C_Timer.After(4 + math.random() * 4, function() Relayer(depuis) end)
+		C_Timer.After(4 + math.random() * 4, function() Relayer(depuis, qui) end)
 	elseif genre == "E" then
 		local cle, liste = suite:match("^([^~]+)~(.*)$")
 		if cle and not cle:find("[,;|]") then
@@ -3112,9 +3121,7 @@ ev:SetScript("OnEvent", function(_, evenement, a1, a2, a3, _, a5)
 			local g = Guilde()
 			if g then
 				OublierButin()
-				local depuis = 0
-				for _, d in pairs(g.d) do if d.j > depuis then depuis = d.j end end
-				Envoyer("Q~" .. Base36(depuis))
+				rattrapage.Demander()
 				Envoyer("P~" .. Base36(g.curseurButin or 0))
 			end
 			pret = true

@@ -9,13 +9,14 @@
 --   R  WoWdex : un membre capture un rare, un rare élite ou un boss que la guilde avait déjà (valeur = numéro de
 --      PNJ ; ignoré par les versions d'avant la 7.3.0)
 -- Chaque addon note ce qu'il voit passer (les autres modules appellent ns.NoterActivite ou
--- ns.ActiviteAnnonce) dans GuildUpDB.journal[guilde] = { e = { { t, g, q, v }, … }, present, vu } :
--- 300 entrées au plus, oubliées après 30 jours ; « present » = dernière fois où un de mes personnages
--- était en jeu, « vu » = dernière visite de la page. Commun aux personnages du compte.
--- Rattrapage à la connexion :
---   "Q~depuis"                 je reviens : envoyez-moi ce qui s'est passé depuis cette date (base 36)
+-- ns.ActiviteAnnonce) dans GuildUpDB.journal[guilde] = { e = { { t, g, q, v }, … }, curseur, vu } :
+-- 300 entrées au plus, oubliées après 30 jours ; « curseur » = jusqu'où j'ai été rattrapé,
+-- « vu » = dernière visite de la page. Commun aux personnages du compte.
+-- Rattrapage à la connexion (GuildUp_Rattrapage.lua) :
+--   "Q~depuis"                 je reviens : envoyez-moi ce qui s'est passé depuis mon curseur (base 36)
 --   "E~t,g,membre,valeur;…"    entrées du journal (240 octets au plus par message), envoyées par le
---                              seul relais (ns.EstLeRelais), 60 entrées au plus ; tout le monde les lit
+--                              seul relais (ns.EstLeRelais), par pages de 60 ; tout le monde les lit
+--   "F~demandeur~t~reste"      fin de la page (7.20.1) : le demandeur a tout jusqu'à t
 -- Un membre n'apprend donc que ce qu'un autre membre en ligne a vu : rien n'existe avant l'installation
 -- de cette version, et une heure où personne n'était connecté reste vide.
 -- Une minute après la connexion, une bulle « Pendant ton absence » résume les nouveautés (sauf
@@ -34,7 +35,7 @@ local NOM_ADDON, ns = ...
 local PREFIXE = "GuildUpJrn"
 local OUBLI = 30 * 86400        -- durée de vie d'une entrée
 local MAX_ENTREES = 300
-local MAX_RELAIS = 60           -- entrées renvoyées à un membre qui revient
+local MAX_RELAIS = 60           -- entrées par page renvoyée à un membre qui revient
 local RATTRAPAGE = 14 * 86400   -- on ne redemande jamais plus loin
 local PODIUM = 7 * 86400
 local AFFICHEES = 120           -- lignes du fil au plus
@@ -200,10 +201,11 @@ local function Envoyer(msg)
 	if ns.EnvoyerAddon then ns.EnvoyerAddon(PREFIXE, msg, "GUILD") end
 end
 
--- les entrées plus récentes que « depuis », les 60 **plus anciennes** d'abord, en messages de 240 octets :
--- envoyer les plus récentes ferait avancer le « depuis » du demandeur par-dessus celles qu'on ne lui a pas
--- envoyées, qu'il ne réclamerait plus jamais (ns.ARenvoyer, 7.20.0)
-local function Relayer(depuis)
+local rattrapage = ns.Rattrapage({ envoyer = Envoyer, coffre = Journal,
+	plancher = function() return Maintenant() - RATTRAPAGE end })
+
+-- une page d'entrées plus récentes que « depuis », les plus anciennes d'abord, en messages de 240 octets
+local function Relayer(depuis, demandeur)
 	local j = Journal()
 	if not j then return end
 	local e = j.e
@@ -216,6 +218,8 @@ local function Relayer(depuis)
 		msg = msg .. (#msg > 2 and ";" or "") .. mot
 	end
 	if #msg > 2 then Envoyer(msg) end
+	local reste = premier <= dernier and dernier < #e
+	rattrapage.Clore(demandeur, reste and e[dernier].t or Maintenant(), reste)
 end
 
 local function Recevoir(prefixe, msg, canal, expediteur)
@@ -227,7 +231,9 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		local depuis = tonumber(suite, 36)
 		if not depuis or not pret or not (ns.EstLeRelais and ns.EstLeRelais(qui)) then return end
 		depuis = math.max(depuis, Maintenant() - RATTRAPAGE)
-		C_Timer.After(2 + math.random() * 3, function() Relayer(depuis) end)
+		C_Timer.After(2 + math.random() * 3, function() Relayer(depuis, qui) end)
+	elseif genre == "F" then
+		rattrapage.Recevoir(suite)
 	elseif genre == "E" then
 		for mot in suite:gmatch("[^;]+") do
 			local t, g, q, v = mot:match("^(%w+),(%u),([^,]+),(.*)$")
@@ -540,13 +546,8 @@ end
 if ns.AjouterPage then ns.AjouterPage("activite", CreerPage) end
 
 --------------------------------------------------------------------------------
--- Connexion : présence, demande de rattrapage, bulle « Pendant ton absence »
+-- Connexion : demande de rattrapage, bulle « Pendant ton absence »
 --------------------------------------------------------------------------------
-
-local function NoterPresence()
-	local j = Journal()
-	if j then j.present = Maintenant() end
-end
 
 local function BulleAbsence()
 	local db = ns.DB and ns.DB()
@@ -561,23 +562,18 @@ end
 local ev = CreateFrame("Frame")
 local premiere = true
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-ev:RegisterEvent("PLAYER_LOGOUT")
-ev:SetScript("OnEvent", function(_, event)
-	if event == "PLAYER_LOGOUT" then
-		if pret then NoterPresence() end
-	elseif premiere then
+ev:SetScript("OnEvent", function()
+	if premiere then
 		premiere = false
 		-- (la guilde et la liste de ses membres ne sont pas connues tout de suite)
 		C_Timer.After(25, function()
 			local j = Journal()
-			local maintenant = Maintenant()
 			if j then
-				if not j.vu then j.vu = maintenant end -- première installation : rien n'est « nouveau »
-				Envoyer("Q~" .. Base36(math.max(tonumber(j.present) or 0, maintenant - RATTRAPAGE)))
+				if not j.vu then j.vu = Maintenant() end -- première installation : rien n'est « nouveau »
+				j.present = nil -- (dernière présence, remplacée par le curseur en 7.20.1)
+				rattrapage.Demander()
 			end
 			pret = true
-			NoterPresence()
-			if C_Timer.NewTicker then C_Timer.NewTicker(120, NoterPresence) end
 			C_Timer.After(35, BulleAbsence)
 		end)
 	end

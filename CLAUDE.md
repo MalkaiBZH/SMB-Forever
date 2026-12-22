@@ -150,24 +150,26 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   main (table `CHAPITRES`) : **toute nouvelle commande ajoutée à `GuildUp_Options.lua` doit y être ajoutée aussi**.
 - `GuildUp_Reseau.lua` : **tout le réseau passe par lui**.
   - `ns.EnvoyerAddon(préfixe, msg, canal, cible, { jetable = true })` : file unique, un message toutes les 0,3 s, nouvel essai si le jeu refuse, refus au-delà de 255 octets.
-  - Deux voies d'envoi : les messages courants d'abord, les longs envois de rattrapage (relais à la connexion d'un membre) derrière, un toutes les 1,2 s. Un module qui met plus de trois messages du même préfixe dans la file en dix secondes est reconnu comme relais : **rien à déclarer**. `{ fond = true }` ou `{ fond = false }` force le choix ; un chuchotement d'addon n'est jamais mis en fond. Un message de fond identique envoyé il y a moins de 90 s n'est pas renvoyé (tout part sur la guilde : les autres l'ont déjà reçu).
+  - Deux voies d'envoi : les messages courants d'abord, les longs envois de rattrapage (relais à la connexion d'un membre) derrière, un toutes les 1,2 s. Un module qui met plus de trois messages du même préfixe dans la file en dix secondes est reconnu comme relais : **rien à déclarer**. `{ fond = true }` ou `{ fond = false }` force le choix ; un chuchotement d'addon n'est jamais mis en fond. Un message de fond identique envoyé il y a moins de 15 s, ou qui attend encore dans la file, n'est pas renvoyé (tout part sur la guilde : les autres le reçoivent). Ce délai doit rester plus court que le temps entre la connexion d'un membre et sa première demande (18 s). File de fond pleine (200) : les nouveaux messages sont refusés, jamais les anciens.
   - `ns.Ecouter(préfixe, fonction, canaux)` : réception unique, canal `GUILD` par défaut.
   - `ns.Morceaux(mots, taille)` découpe une longue liste, `ns.Reassembleur(max)` la recompose.
   - `ns.StatsReseau()` donne les compteurs pour `/smb diag`.
-  - `ns.ARenvoyer(liste, depuis, max, Quand)` → `premier, dernier` : la tranche qu'un relais renvoie à qui réclame ce
-    qu'il a manqué, **du plus ancien au plus récent**, au plus `max` entrées (`0, -1` quand il n'y a rien, donc une
-    boucle `for i = premier, dernier` qui ne tourne pas). `Quand(entrée)` donne la date, `e.t` par défaut ; la liste
-    doit être rangée par date croissante. **Ne jamais renvoyer les plus récents d'abord** : celui qui réclame repart
-    de la date du plus récent qu'il connaît, donc tout ce qui précède serait perdu pour de bon (7.19.0 pour les
-    instances, 7.20.0 pour les souvenirs et le fil). Un module dont la liste n'est pas rangée par date fait le tri
-    chez lui (`GuildUp_Instances.lua`). Couvert par `outils/essais/reseau.lua`, qui vérifie aussi que la copie du
-    faux client s'accorde avec celle-ci.
   - `ns.EstLeRelais(arrivant)` : un seul membre renvoie à l'arrivant ce qu'il a manqué. C'est un membre actif à la
     version la plus récente (`ns.VersionMembre`, une version inconnue compte comme la plus vieille) ; parmi ceux-là,
-    celui que désigne une empreinte de la clé de l'arrivant (7.20.0), pour que la charge tourne au lieu de tomber
-    toujours sur la plus petite clé. Chacun décide pour lui-même avec la même règle : ne pas y ajouter de critère que
-    les autres membres ne connaissent pas.
+    celui dont la note, tirée de sa clé et de celle de l'arrivant, est la plus haute (7.20.1). Chacun décide pour
+    lui-même, et deux membres ne voient jamais les mêmes actifs : **la note ne doit dépendre que des deux clés, jamais
+    de la liste ni de sa longueur**, sinon personne ne répond (panne de la 7.20.0). Ne pas y ajouter de critère que
+    les autres membres ne connaissent pas. Couvert par `outils/essais/reseau.lua`.
   - Ne jamais appeler `SendAddonMessage` ni écouter `CHAT_MSG_ADDON` ailleurs.
+- `GuildUp_Rattrapage.lua` : le rattrapage à la connexion (fil d'activité, souvenirs, instances, découvertes du WoWdex).
+  - `ns.Rattrapage({ envoyer, coffre, plancher, lettre })` → `Demander()`, `Clore(demandeur, t, reste)`,
+    `Recevoir(suite)`. Le « depuis » d'une demande est un **curseur** gardé dans les données du module (`curseur`), que
+    seule la fin de page du relais (`F~demandeur~t~reste`) fait avancer. **Ne jamais le déduire de la dernière entrée
+    connue ni de la dernière présence** : une nouvelle reçue en direct le ferait sauter par-dessus ce qui manque.
+  - `ns.ARenvoyer(liste, depuis, max, Quand)` → `premier, dernier` : une page, du plus ancien au plus récent, sans
+    jamais séparer deux entrées de même date (`0, -1` quand il n'y a rien). La liste doit être rangée par date croissante.
+  - Couvert par `outils/essais/rattrapage.lua` : deux joueurs, les vrais modules, et du direct pendant le rattrapage.
+    Tout nouveau rattrapage passe par là et y ajoute son étape.
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,
   `GuildUp_Demandes.lua` : une demande entière par message, la date la plus récente gagne, sauf qu'une

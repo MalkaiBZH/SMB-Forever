@@ -113,7 +113,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   ou la libère. Filtres Toutes / Je peux aider / Prises par moi ; « tu en as N » (sacs et banque) et « tu sais le
   fabriquer » sur chaque demande. Bulle pour une nouvelle demande que tu peux honorer ; ligne « X demande cet
   objet » dans les infobulles d'objets. 20 demandes en cours au plus par membre ; les demandes honorées ou
-  retirées sont oubliées après 3 jours, les autres après 30 jours sans changement. Les demandes honorées
+  retirées sont oubliées après 30 jours, comme les autres sans changement. Les demandes honorées
   entrent dans le fil d'activité. (Remplacent depuis la 4.0.0 les dons, besoins, commandes et projets de guilde.)
 - **Page Guilde** : tous les membres de la guilde, en ligne et hors ligne, avec tout ce que l'addon sait
   d'eux : niveau, classe, rang, zone ou dernière connexion, pseudo et personnage principal, rôle,
@@ -271,7 +271,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   sans rien effacer.
 - **Activité** (`/smb activite`) : le fil d'activité de la guilde sur 30 jours (montées de niveau, métiers, demandes
   honorées, tirages gagnés). À la connexion, une bulle « Pendant ton absence » résume ce qui a été manqué : un membre
-  connecté renvoie les nouveautés à celui qui revient. À côté, le podium des 7 derniers jours (niveaux gagnés, demandes
+  connecté renvoie toutes les nouveautés à celui qui revient, page par page (7.20.1). À côté, le podium des 7 derniers jours (niveaux gagnés, demandes
   honorées, tirages gagnés). Le fil ne contient que ce qu'un membre en ligne avec l'addon a vu passer.
 - **Instances** (`/smb instances`, 7.16.0 ; sa propre section du menu depuis la 7.18.0, onglet de la page
   Activité avant) : l'historique des donjons et raids faits en guilde. Une sortie est notée dès que deux membres
@@ -280,8 +280,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   lu dans les messages de butin ; chaque objet indique le boss qui venait de tomber. Le meilleur temps de la
   guilde sur l'instance est rappelé sous la sortie choisie. Chacun envoie son butin et celui des membres sans
   l'addon ; les sorties sont gardées 60 jours et renvoyées à la connexion par un membre en ligne, **des plus
-  anciennes aux plus récentes** pour que plusieurs connexions comblent une longue absence (7.19.0 : avant, seules
-  les dix dernières arrivaient et le reste était perdu). Une sortie finie laisse une ligne dans le fil
+  anciennes aux plus récentes**, page par page jusqu'à ce que tout soit arrivé (7.20.1). Une sortie finie laisse une ligne dans le fil
   d'activité, et l'entrée du menu porte une pastille quand les autres ont fait des sorties depuis ta dernière
   visite. Le tableau « Butin par membre » (7.17.0) compte les objets verts, bleus et épiques reçus
   par chaque personnage sur toutes ces sorties.

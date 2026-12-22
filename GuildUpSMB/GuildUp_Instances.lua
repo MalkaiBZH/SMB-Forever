@@ -22,7 +22,7 @@
 -- Gardé dans GuildUpDB.instances[guilde] = { s = { [id] = sortie }, alias = { [id reçu] = id gardé } }, commun aux
 -- personnages du compte ; sortie = { id, i = numéro de l'instance, n = nom, d = début, f = fin, m = { [clé] = true },
 -- b = { [boss] = heure }, l = { { q = clé, o = objet, n = nombre, t = heure, k = qualité }, … },
--- vu = dernière fois que j'ai ouvert la page, j = { [id] = true } les sorties déjà écrites au fil }. Au plus
+-- vu = dernière fois que j'ai ouvert la page, curseur = jusqu'où j'ai été rattrapé, j = { [id] = true } les sorties déjà écrites au fil }. Au plus
 -- MAX_SORTIES sorties, oubliées OUBLI secondes après leur fin. La qualité k n'est jamais envoyée : chacun la lit
 -- dans le jeu (ns.InfoObjet) et la garde. Elle sert au tableau « Butin par membre » de l'onglet (objets verts,
 -- bleus et épiques de chaque personnage sur toutes les sorties gardées ; ns.ButinParMembre).
@@ -36,12 +36,10 @@
 --   L~id~clé~objet:nombre:secondes,…     le butin d'un membre (secondes depuis le début de la sortie)
 --   Q~depuis                             « renvoyez-moi les sorties » (une minute après la connexion) ; le relais
 --                                        (ns.EstLeRelais) renvoie celles qui ont fini après « depuis »,
---                                        **les MAX_RELAIS plus anciennes** du créneau, chacune en entier
---                                        (S, M, B, L). Les plus anciennes, et pas les plus récentes : celui
---                                        qui demande repart de la fin de la sortie la plus récente qu'il
---                                        connaît, donc envoyer les récentes d'abord ferait sauter son
---                                        « depuis » par-dessus les autres, perdues pour toujours. En
---                                        remontant le temps pas à pas, chaque connexion comble la suite.
+--                                        par pages de MAX_RELAIS, les plus anciennes d'abord, chacune en
+--                                        entier (S, M, B, L)
+--   F~demandeur~t~reste                  fin de la page (7.20.1, GuildUp_Rattrapage.lua) : le demandeur a tout
+--                                        jusqu'à t, et son « depuis » (c.curseur) avance jusque-là
 --
 -- Une sortie finie depuis plus de REPRISE secondes et vieille de moins de FIL_RECENT est écrite une fois au fil
 -- d'activité (ns.NoterActivite, genre « I ») : au bout de ce délai tout le monde a reçu les mêmes membres, boss et
@@ -54,7 +52,7 @@ local NOM_ADDON, ns = ...
 local PREFIXE = "GuildUpIns"
 local OUBLI = 60 * 86400          -- une sortie est oubliée 60 jours après sa fin
 local MAX_SORTIES = 100
-local MAX_RELAIS = 25             -- sorties renvoyées à un membre qui se connecte (les plus anciennes du créneau)
+local MAX_RELAIS = 10             -- sorties par page de rattrapage (une sortie : jusqu'à une dizaine de messages)
 local REPRISE = 15 * 60           -- ressortir puis revenir moins de 15 min après : la même sortie
 local ECART_BUTIN = 20            -- le même objet vu par deux membres à 20 s près : le même butin
 local QUALITE_MIN = 2             -- verte et mieux
@@ -248,6 +246,9 @@ local function EnvoyerTout(s)
 	for _, q in ipairs(Liste(parMembre)) do EnvoyerButin(s, q, parMembre[q]) end
 end
 
+local rattrapage = ns.Rattrapage({ envoyer = Envoyer, coffre = Coffre,
+	plancher = function() return Maintenant() - RATTRAPAGE end })
+
 local function Recevoir(prefixe, msg, canal, expediteur)
 	if prefixe ~= PREFIXE or canal ~= "GUILD" or not msg or not expediteur then return end
 	local qui = Normaliser(expediteur)
@@ -265,10 +266,14 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		for _, s in pairs(c.s) do
 			if type(s) == "table" and s.f > depuis then liste[#liste + 1] = s end
 		end
-		-- les plus anciennes d'abord : « depuis » n'avance alors que d'un paquet, et la connexion suivante
-		-- réclame la suite. En envoyant les plus récentes, tout ce qui est entre les deux était perdu.
 		table.sort(liste, function(a, b) return a.f < b.f end)
-		for k = 1, math.min(#liste, MAX_RELAIS) do EnvoyerTout(liste[k]) end
+		local premier, dernier = ns.ARenvoyer(liste, depuis, MAX_RELAIS, function(s) return s.f end)
+		for k = premier, dernier do EnvoyerTout(liste[k]) end
+		local reste = premier <= dernier and dernier < #liste
+		rattrapage.Clore(qui, reste and liste[dernier].f or Maintenant(), reste)
+		return
+	elseif genre == "F" then
+		rattrapage.Recevoir(msg:sub(3))
 		return
 	elseif genre == "S" then
 		local id, i, d, f, nom = msg:match("^S~([%w%-]+)~(%w+)~(%w+)~(%w+)~(.*)$")
@@ -985,14 +990,7 @@ ev:SetScript("OnEvent", function(_, evenement, a1, a2, a3, a4, a5)
 			premiere = false
 			-- (la guilde n'est pas connue tout de suite) : une minute après, je demande ce que j'ai manqué
 			C_Timer.After(60, function()
-				local c = Coffre()
-				if c then
-					local depuis = Maintenant() - RATTRAPAGE
-					for _, s in pairs(c.s) do
-						if type(s) == "table" and s.f > depuis then depuis = s.f end
-					end
-					Envoyer("Q~" .. Base36(depuis))
-				end
+				rattrapage.Demander()
 				pret = true
 			end)
 		end
