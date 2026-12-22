@@ -165,6 +165,20 @@ local ns = {
 	PositionMonde = function(carte, x, y) return x * 1000, y * 1000, 0 end,
 	MontrerAppelSurCarte = function(a) assert(type(a) == "table" and a.carte and a.x and a.y, "repère de carte incomplet") end,
 	EstLeRelais = function() return true end,
+	-- (copie de ns.Morceaux, GuildUp_Reseau.lua, remplacé ici)
+	Morceaux = function(mots, taille)
+		local morceaux, cour, long = {}, {}, 0
+		for _, m in ipairs(mots) do
+			if long + #m + 1 > taille and #cour > 0 then
+				morceaux[#morceaux + 1] = table.concat(cour, ",")
+				cour, long = {}, 0
+			end
+			cour[#cour + 1] = m
+			long = long + #m + 1
+		end
+		morceaux[#morceaux + 1] = table.concat(cour, ",")
+		return morceaux
+	end,
 	AfficherSurCarte = function(titre, groupes) assert(type(titre) == "string" and groupes[1].carte) end,
 	OuvrirInterface = function() end,
 	Son = function() end,

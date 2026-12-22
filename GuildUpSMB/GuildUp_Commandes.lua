@@ -29,6 +29,7 @@ local CHAPITRES = {
 		{ "jeux", "jeu", "La page Jeux : tirage au sort et Bizkit, le jeu de dés de la guilde." },
 		{ "evenements", "events", "La page Événements : le calendrier de la guilde sur les 30 prochains jours." },
 		{ "activite", "fil, podium", "La page Activité : le fil des 30 derniers jours et le podium de la semaine." },
+		{ "semaine", "hebdo", "L'objectif de la semaine : un but commun à toute la guilde, le compte et la part de chacun. Il est aussi sur l'accueil." },
 		{ "instances", "donjons", "La page Instances : les donjons et raids faits en guilde, avec leurs boss et leur butin." },
 		{ "stats", "statistiques, presence", "Les statistiques de présence : à quelles heures la guilde est en ligne." },
 		{ "encyclo", "encyclopedie", "L'encyclopédie d'un objet : où il tombe, qui le vend, qui sait le fabriquer. Alt + clic sur un objet fait pareil." },

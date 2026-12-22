@@ -104,8 +104,12 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   menu rapide (rôle, partage de position, demandes, tirage au sort, sondage, appel à l'aide, options).
 - **Fenêtre GuildUpSMB** (style sombre et doré) : un menu par fonction à gauche (Accueil, Demandes, Artisanat,
   Quêtes, WoWdex, Guilde, Jeux, Événements, Activité, Statistiques, puis À l'aide ! et Options) et choix du rôle en
-  haut. L'accueil résume la guilde : membres sur ta carte, demandes que tu peux honorer (« Je m'en occupe » en
+  haut. L'accueil résume la guilde : membres sur ta carte, objectif de la semaine, demandes que tu peux honorer (« Je m'en occupe » en
   un clic), appels à l'aide, tes demandes en cours, les deux prochains événements.
+- **Objectif de la semaine** (`/smb semaine`, 7.22.0) : un but commun, le même pour toute la guilde, du lundi au
+  dimanche, avec une barre de progression sur l'accueil et la part de chacun au survol. Cinq objectifs se relaient :
+  sorties en instance, demandes honorées, niveaux et métiers, rares capturés, boss vaincus. Une bulle quand il est atteint,
+  et une série quand plusieurs semaines de suite réussissent. Les cibles se règlent dans `GuildUp_Config.lua`.
 - **Demandes** (`/smb demandes`) : chacun publie ce qu'il lui faut, une *ressource* (« 20 Étoffe de lin ») ou de
   l'*artisanat* (un objet à fabriquer), avec une quantité (objet à chercher dans tout le jeu ou à glisser).
   Toute la guilde voit la liste, même quand son auteur est hors ligne. Un membre la prend (« Je m'en occupe ») :
@@ -283,7 +287,9 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   lu dans les messages de butin ; chaque objet indique le boss qui venait de tomber. Un temps va du
   début de la sortie à la mort du boss final (7.20.2) : pas de temps sans lui. Les **records** de la guilde (un par
   instance, ou par aile) ont leur liste, bouton « Records » à gauche ; ils sont gardés sans limite de durée et comparés
-  entre membres à la connexion. Chacun envoie son butin et celui des membres sans
+  entre membres à la connexion. La **fiche** d'une instance (7.22.0, bouton « Instances », puis un clic) : nombre de
+  sorties, boss déjà vaincus par la guilde, records, et quels joueurs l'ont finie, commencée ou jamais faite (les
+  personnages d'un même joueur sont réunis). Chacun envoie son butin et celui des membres sans
   l'addon ; les sorties sont gardées 60 jours et renvoyées à la connexion par un membre en ligne, **des plus
   anciennes aux plus récentes**, page par page jusqu'à ce que tout soit arrivé (7.20.1). Une sortie finie laisse une ligne dans le fil
   d'activité, et l'entrée du menu porte une pastille quand les autres ont fait des sorties depuis ta dernière
@@ -348,6 +354,7 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
 | `/smb encyclo` | Encyclopédie |
 | `/smb sos` | Appeler la guilde à l'aide |
 | `/smb activite` | Fil d'activité de la guilde et podium des 7 derniers jours |
+| `/smb semaine` | L'objectif de la semaine de la guilde, et où on en est (aussi `/smb hebdo`) |
 | `/smb instances` | Historique des donjons et raids faits en guilde, avec les boss et le butin |
 | `/smb stats` | Statistiques de présence : semaine type et meilleurs créneaux |
 | `/smb roll [objet ou mot]` | Tirage au sort de la guilde (page Jeux ; avec un objet ou un mot : le lot déjà rempli) |

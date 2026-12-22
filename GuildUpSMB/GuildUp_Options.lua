@@ -88,6 +88,7 @@ local function Aide()
 	print("  /smb biere — chope à l'écran quand un membre crie (" .. OuiNon(not (type(db.notifs) == "table" and db.notifs.gu == false)) .. ")")
 	print("  /smb layer — ton layer et les membres sur le même layer ou un autre")
 	print("  /smb activite — fil d'activité de la guilde et podium de la semaine")
+	print("  /smb semaine — l'objectif de la semaine de la guilde, et où on en est")
 	print("  /smb instances — historique des donjons et raids faits en guilde, avec leur butin")
 	print("  /smb souvenirs — souvenirs de la guilde sur la carte du monde (" .. OuiNon(db.souvenirsCarte ~= false) .. ")")
 	print("  /smb stats — statistiques de présence : quand la guilde est en ligne")
@@ -374,7 +375,7 @@ local function Diag()
 		if not ok then L("carte : ERREUR " .. tostring(err)) end
 	end
 	for _, d in ipairs({ { "métiers", ns.DiagMetiers }, { "version", ns.DiagVersion }, { "quêtes", ns.DiagQuetes }, { "objectifs", ns.DiagObjectifs },
-		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "habillage", ns.DiagHabillage }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus }, { "instances", ns.DiagInstances } }) do
+		{ "événements", ns.DiagEvenements }, { "demandes", ns.DiagDemandes }, { "discord", ns.DiagDiscord }, { "carnet", ns.DiagCarnet }, { "carnet2", ns.DiagCarnet2 }, { "identité", ns.DiagIdentite }, { "habillage", ns.DiagHabillage }, { "gu", ns.DiagGU }, { "layers", ns.DiagLayers }, { "wowdex", ns.DiagWowdex }, { "wowtus", ns.DiagWowtus }, { "instances", ns.DiagInstances }, { "semaine", ns.DiagSemaine } }) do
 		if d[2] then
 			local ok, err = pcall(d[2], L)
 			if not ok then L(d[1] .. " : ERREUR " .. tostring(err)) end
@@ -406,6 +407,7 @@ local NOTIFS = {
 	{ "motus", "WoWTUS" }, -- (le mot du jour proposé au décollage, GuildUp_Wowtus.lua ; clé restée « motus »)
 	{ "gu", (ns.Config and ns.Config.cri) and (tostring(ns.Config.cri):upper() .. "!") or "Cri" },
 	{ "absence", "Résumé d'absence" }, -- (« Pendant ton absence », GuildUp_Journal.lua)
+	{ "semaine", "Objectif de la semaine" }, -- (GuildUp_Semaine.lua)
 	{ "reperes", "Fil d'Ariane" }, -- (« Suivre sa trace », GuildUp_Reperes.lua)
 }
 local MES_ROLES = { "auto", "tank", "heal", "dps" }                  -- puces « Mon rôle »
@@ -1019,6 +1021,7 @@ local AIDES_NOTIFS = {
 	motus = "Une bulle te propose le mot du jour du WoWTUS quand tu décolles en griffon.",
 	gu = "Une chope descend à l'écran quand un membre écrit le cri de guilde.",
 	absence = "À ta connexion, une bulle résume ce qui s'est passé dans la guilde pendant ton absence.",
+	semaine = "Une bulle te prévient quand la guilde atteint son objectif de la semaine.",
 	reperes = "Une bulle te tient au courant quand tu suis la trace d'un membre.",
 }
 
@@ -1285,6 +1288,8 @@ SlashCmdList.GUILDUP = function(msg)
 		return
 	elseif cmd == "activite" or cmd == "activité" or cmd == "fil" or cmd == "podium" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("activite") end
+	elseif cmd == "semaine" or cmd == "hebdo" then
+		if ns.MontrerSemaine then ns.MontrerSemaine() end
 	elseif cmd == "instances" or cmd == "donjons" then
 		if ns.OuvrirInterface then ns.OuvrirInterface("instances") end
 		return

@@ -345,6 +345,58 @@ Etape("les records survivent aux sorties oubliées, et se voient sur la page", f
 	assert(TexteMontre("record"), "la sortie choisie ne parle pas du record")
 end)
 
+Etape("fiche d'une instance : ce que la guilde y a fait, et qui ne l'a jamais finie", function()
+	local c = db.instances[GUILDE]
+	local fi = c.fi[329]
+	assert(#fi.d == 1 and fi.b["Baron Rivendare"] and fi.m["Ronan-Forever"], "la fiche de Stratholme est vide")
+	assert(#c.fi[MORTEMINES].d == 5, "sorties aux Mortemines : " .. #c.fi[MORTEMINES].d)
+	-- la guilde : Ronan (deux personnages réunis par son pseudo), Lena, Miko
+	ns.RosterGuilde = function() return { { cle = "Ronan-Forever" }, { cle = "Ronette-Forever" }, { cle = "Lena-Forever" }, { cle = "Zoe-Forever" } } end
+	ns.Identite = function(cle) if cle:find("^Ron") then return { pseudo = "Ron", principal = "Ronan-Forever" } end end
+	fi.m["Lena-Forever"] = nil
+	local p = client.CreerPage()(UIParent)
+	p.Ouvrir()
+	for _, f in ipairs(cadres) do
+		local b = rawget(f, "boutons")
+		if b and b[3] and b[3].texte.__texte == "Instances" then b[3].__scripts.OnClick(b[3]) end
+	end
+	assert(TexteMontre("Gnomeregan") and TexteMontre("jamais"), "les donjons jamais faits ne sont pas listés")
+	local ligne
+	for _, f in ipairs(cadres) do if rawget(f, "instance") == 329 then ligne = f end end
+	ligne.__scripts.OnClick(ligne)
+	assert(TexteMontre("L'ont finie (1) : Ronan"), "qui l'a finie")
+	assert(TexteMontre("Commencée, pas finie (1) : Lena"), "qui l'a commencée")
+	assert(TexteMontre("Jamais faite en guilde (1) : Zoe"), "qui ne l'a jamais faite")
+	assert(TexteMontre("Côté écarlate : |cff9b9380boss final pas encore vaincu"), "ce qu'il reste à faire")
+	assert(TexteMontre("Boss vaincus (2)"), "les boss")
+	-- les sorties oubliées ne vident pas la fiche
+	assert(ns.SortiesEntre(0, ns.Maintenant() + 1)[1].boss >= 1, "les sorties de la semaine")
+end)
+
+Etape("les fiches se complètent d'un membre à l'autre, sans rien compter deux fois", function()
+	local c = db.instances[GUILDE]
+	Vider()
+	ecouteur("GuildUpIns", "J~1", "GUILD", "Ronan-Forever")
+	local recus = {}
+	for i, m in ipairs(envoyes) do recus[i] = m; assert(#m <= 255, "message trop long") end
+	local somme = recus[#recus]:match("^J~(%w+)~Ronan%-Forever$")
+	assert(somme and #recus > 5, "le relais n'envoie pas ses fiches")
+	local avant = c.fi
+	c.fi = {}
+	for tour = 1, 2 do -- (reçues deux fois : même résultat)
+		for _, m in ipairs(recus) do if not m:find("^J") then ecouteur("GuildUpIns", m, "GUILD", "Ronan-Forever") end end
+	end
+	assert(c.fi[MORTEMINES].n == "Les Mortemines" and #c.fi[MORTEMINES].d == #avant[MORTEMINES].d, "sorties perdues ou doublées")
+	Vider()
+	ecouteur("GuildUpIns", "J~" .. somme .. "~Miko-Forever", "GUILD", "Ronan-Forever")
+	assert(#envoyes == 0, "les fiches reçues ne donnent pas la même somme")
+	-- j'en sais plus que le relais : je complète la sienne
+	c.fi[329].m["Lena-Forever"] = 1700000000
+	ecouteur("GuildUpIns", "J~" .. somme .. "~Miko-Forever", "GUILD", "Ronan-Forever")
+	assert(Envoye("^H~95~.*Lena%-Forever"), "je ne complète pas les fiches du relais")
+	c.fi = avant
+end)
+
 Etape("les records se comparent à la connexion, dans les deux sens", function()
 	local c = db.instances[GUILDE]
 	Vider()

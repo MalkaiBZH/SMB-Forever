@@ -4,7 +4,7 @@
 -- session, la fenêtre « Complète ton profil » (ns.OuvrirProfil, GuildUp_Identite.lua) s'ouvre si le
 -- profil est incomplet.
 -- Pages :
---   Accueil : ce qui se passe dans la guilde (membres sur ma carte, demandes que je peux honorer, appels
+--   Accueil : ce qui se passe dans la guilde (membres sur ma carte, objectif de la semaine de GuildUp_Semaine.lua, demandes que je peux honorer, appels
 --             à l'aide, mes demandes, prochains événements).
 --   Les autres sections sont des pages fournies par leur module (ns.AjouterPage), avec le kit
 --   d'interface ns.UI (GuildUp_Style.lua), dans cet ordre : Demandes (GuildUp_Demandes.lua), Artisanat
@@ -215,9 +215,10 @@ local function CreerAccueil(parent)
 	local MARGE, ECART = 16, 12
 	local largeur = LARGEUR - LARGEUR_MENU - 2 * MARGE
 	local demi = (largeur - ECART) / 2
-	-- sous « Dans ta zone », deux rangées de cartes se partagent la hauteur de la page ; chacune a autant de
+	-- sous « Dans ta zone » et l'objectif de la semaine, deux rangées de cartes se partagent la hauteur de la page ; chacune a autant de
 	-- lignes que sa hauteur le permet (deux au moins)
-	local hautCarte = math.floor((HAUTEUR - HAUTEUR_TETE - 2 - MARGE - 96 - 2 * ECART - MARGE) / 2)
+	local HAUT_OBJECTIF = 74
+	local hautCarte = math.floor((HAUTEUR - HAUTEUR_TETE - 2 - MARGE - 96 - HAUT_OBJECTIF - 3 * ECART - MARGE) / 2)
 	local nLignes = math.max(2, math.floor((hautCarte - 72) / 44))
 	local function Lignes(c)
 		local t = {}
@@ -247,9 +248,44 @@ local function CreerAccueil(parent)
 		zone.membres[i] = m
 	end
 
+	-- L'objectif de la semaine : le but, la barre, le compte ; part de chacun au survol ; clic : sa page
+	local objectif = CarteAccueil(p, "Objectif de la semaine")
+	objectif:SetPoint("TOPLEFT", zone, "BOTTOMLEFT", 0, -ECART)
+	objectif:SetSize(largeur, HAUT_OBJECTIF)
+	objectif.nombre = Texte(objectif, "GameFontNormal", C.ors)
+	objectif.nombre:SetPoint("TOPRIGHT", objectif, "TOPRIGHT", -14, -33)
+	objectif.nombre:SetJustifyH("RIGHT")
+	objectif.but = Texte(objectif, "GameFontHighlight", C.texte)
+	objectif.but:SetPoint("TOPLEFT", objectif, "TOPLEFT", 14, -33)
+	objectif.but:SetPoint("RIGHT", objectif.nombre, "LEFT", -10, 0)
+	objectif.but:SetJustifyH("LEFT")
+	objectif.piste = objectif:CreateTexture(nil, "BACKGROUND", nil, 1)
+	objectif.piste:SetPoint("TOPLEFT", objectif, "TOPLEFT", 14, -54)
+	objectif.piste:SetSize(largeur - 28, 8)
+	objectif.piste:SetColorTexture(unpack(C.champ))
+	objectif.plein = objectif:CreateTexture(nil, "ARTWORK")
+	objectif.plein:SetPoint("TOPLEFT", objectif.piste, "TOPLEFT", 0, 0)
+	objectif.plein:SetHeight(8)
+	objectif.clic = CreateFrame("Button", nil, objectif)
+	objectif.clic:SetAllPoints()
+	UI.Survol(objectif.clic, 0.03)
+	objectif.clic:SetScript("OnClick", function(self)
+		if self.o then Aller(self.o.page) end
+	end)
+	objectif.clic:SetScript("OnEnter", function(self)
+		local o = self.o
+		if not o then return end
+		local lignes = {}
+		for i = 1, math.min(10, #o.parts) do lignes[i] = NomJoueur(o.parts[i].cle) .. " : " .. o.parts[i].n end
+		if #lignes == 0 then lignes[1] = "Personne n'a encore commencé : à toi !" end
+		lignes[#lignes + 1] = "Clic : la page qui va avec."
+		UI.MontrerInfobulle(self, "La part de chacun", table.concat(lignes, "\n"))
+	end)
+	objectif.clic:SetScript("OnLeave", function() UI.CacherInfobulle() end)
+
 	-- Demandes de la guilde que je peux honorer (ou que j'ai prises)
 	local demandes = CarteAccueil(p, "Tu peux aider")
-	demandes:SetPoint("TOPLEFT", zone, "BOTTOMLEFT", 0, -ECART)
+	demandes:SetPoint("TOPLEFT", objectif, "BOTTOMLEFT", 0, -ECART)
 	demandes:SetSize(demi, hautCarte)
 	demandes.lignes = Lignes(demandes)
 	demandes.voir = Bouton(demandes, "Voir les demandes", "fantome", 130, 22)
@@ -315,6 +351,22 @@ local function CreerAccueil(parent)
 		zone.vide:SetText(carte and "Aucun membre sur ta carte pour l'instant (ceux qui partagent leur position apparaissent ici)."
 			or "Position inconnue (instance) : les membres de ta zone s'afficheront dehors.")
 		zone.compte:SetShown(#membres > 0)
+
+		-- l'objectif de la semaine
+		local o = ns.ObjectifSemaine and ns.ObjectifSemaine()
+		objectif.clic.o = o
+		objectif.vide:SetShown(not o)
+		objectif.vide:SetText("Rejoins une guilde pour avoir un objectif commun.")
+		for _, x in ipairs({ objectif.but, objectif.nombre, objectif.piste, objectif.compte }) do x:SetShown(o ~= nil) end
+		objectif.plein:SetShown(o ~= nil and o.n > 0)
+		if o then
+			objectif.but:SetText(o.texte)
+			objectif.nombre:SetText((o.atteint and "|cff6fd08catteint !|r  " or "") .. o.n .. " / " .. o.cible)
+			objectif.compte:SetText((o.serie > 1 and (o.serie .. " semaines de suite · ") or "") .. ns.ResteSemaine(o.reste))
+			local couleur = o.atteint and C.vert or C.ors
+			objectif.plein:SetColorTexture(couleur[1], couleur[2], couleur[3], 1)
+			objectif.plein:SetWidth(math.max(1, (largeur - 28) * math.min(1, o.n / o.cible)))
+		end
 
 		-- demandes que je peux honorer : celles que j'ai prises d'abord
 		local aider = ns.DemandesAccueil and ns.DemandesAccueil() or {}

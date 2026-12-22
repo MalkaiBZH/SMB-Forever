@@ -37,4 +37,14 @@ ns.Config = {
 	hautReperes = 34,
 	basReperes = 150,
 	distanceMinReperes = 100,
+
+	-- Objectif de la semaine (GuildUp_Semaine.lua) : le nombre à atteindre pour chacun, à régler selon la taille
+	-- de la guilde (ici : sept joueurs). Il doit être le même chez tout le monde.
+	objectifsSemaine = {
+		instances = 3,    -- sorties en instance à deux membres ou plus, avec un boss vaincu
+		demandes = 4,     -- demandes honorées
+		progression = 6,  -- niveaux, métiers et paliers de métier
+		rares = 2,        -- rares et boss capturés pour le WoWdex
+		boss = 12,        -- boss vaincus en instance
+	},
 }

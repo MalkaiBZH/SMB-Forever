@@ -146,6 +146,15 @@ ns.ActiviteAnnonce = function(msg, expediteur)
 	if valeur and Ajouter(Maintenant(), genre, qui, valeur) then Souvenir(genre, qui, valeur) end
 end
 
+-- les entrées du fil entre deux dates (fin non comprise), pour l'objectif de la semaine (GuildUp_Semaine.lua)
+ns.EntreesActivite = function(debut, fin)
+	local j, liste = Journal(), {}
+	for _, e in ipairs(j and j.e or {}) do
+		if e.t >= debut and e.t < fin then liste[#liste + 1] = e end
+	end
+	return liste
+end
+
 -- nouveautés depuis ma dernière visite de la page (les miennes ne comptent pas)
 local function Nouveautes(seuil)
 	local j = Journal()

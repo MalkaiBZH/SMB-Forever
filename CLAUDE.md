@@ -174,6 +174,12 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   (par numéro d'instance, par aile, morceaux de nom en français et en anglais). Une instance qui n'y est pas suit une autre
   règle (le plus de boss, puis le plus court) : **y ajouter tout nouveau donjon de Forever**. Le champ `a` d'une aile
   passe sur le réseau : ne pas le renommer.
+- Fiches d'instances (`GuildUp_Instances.lua`, 7.22.0, table `fi`) : gardées sans limite, faites d'ensembles datés (on
+  réunit, la date la plus ancienne gagne). **Ne pas y mettre de compteur** : deux membres qui s'échangent des compteurs
+  finissent par compter deux fois la même sortie.
+- `GuildUp_Semaine.lua` (7.22.0) : objectif de la semaine, déduit du numéro de la semaine et compté sur le fil et les
+  sorties, **sans aucun message réseau**. Cibles dans `GuildUp_Config.lua` (`objectifsSemaine`). Changer l'ordre ou le nombre
+  de `THEMES` change l'objectif en cours : le faire entre deux semaines. Essai : `outils/essais/semaine.lua`.
 - `ns.OuTrouver(objet, max)` (`GuildUp_Carnet.lua`, 7.21.0) : les meilleures pistes pour un objet, tirées de
   `GuildUp_Sources.lua`, des taux de la guilde et de `ns.MonstresBase` (`GuildUp_Butin.lua`). Les coffres sont écartés sur
   leur nom (`CONTENANTS`) : sans ça l'étoffe de lin se « récolte ».
