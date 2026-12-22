@@ -9,6 +9,7 @@
 -- Une recette à plan dont le plan reste introuvable n'est pas listée, seulement comptée : le client de Forever
 -- contient des centaines de recettes d'autres versions du jeu, que personne ne peut apprendre. De même pour une
 -- recette sans plan dont l'objet n'existe pas dans la liste des objets.
+-- Deux recettes du même nom (jeu d'origine et ajout) mènent au même plan : une seule ligne, connue si l'une l'est.
 --
 -- Niveau de métier : le client ne donne pas le vrai chiffre. On prend le plus petit entre le niveau où la recette
 -- devient jaune et cinq fois le niveau d'objet du plan ; c'est le vrai niveau, ou un peu au-dessus.
@@ -96,15 +97,33 @@ local function Catalogue(metier)
 		end
 		if r.jaune > 0 then x.seuil = math.min(x.seuil, r.jaune) end
 	end
+	local parPlan, uniques = {}, {}
+	for _, x in ipairs(liste) do
+		local premier = x.plan and parPlan[x.plan]
+		if premier then
+			premier.aussi = premier.aussi or {}
+			table.insert(premier.aussi, x.code)
+		else
+			if x.plan then parPlan[x.plan] = x end
+			uniques[#uniques + 1] = x
+		end
+	end
+	liste = uniques
 	-- (un nom de sort pas encore connu du jeu : on refera le catalogue la prochaine fois)
 	if complet then catalogues[metier] = liste end
 	return liste
 end
 
+local function Connue(x, connues)
+	if connues[x.code] then return true end
+	for _, code in ipairs(x.aussi or {}) do if connues[code] then return true end end
+	return false
+end
+
 ns.RecettesManquantes = function(metier, connues)
 	local liste, sansSource = {}, 0
 	for _, x in ipairs(Catalogue(metier)) do
-		if not connues[x.code] then
+		if not Connue(x, connues) then
 			if x.sansSource then sansSource = sansSource + 1
 			else liste[#liste + 1] = { code = x.code, plan = x.plan, seuil = x.seuil } end
 		end

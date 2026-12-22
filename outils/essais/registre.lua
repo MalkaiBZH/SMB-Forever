@@ -241,14 +241,23 @@ Etape("recettes manquantes : où les apprendre, qui a le niveau", function()
 	ns.OuvrirFiche = function(o) fiche = o end
 	page.rechercheMetier.SurTexte("Objet 7921")
 	local l = page.lignesRecettes[1]
-	assert(l.x and l.x.code == "i7921" and l.texte.__texte:find("plan · niv. 205"), "ligne : " .. tostring(l.texte.__texte))
+	assert(l.x and l.x.code == "i7921" and l.texte.__texte:find("butin · niv. 205"), "ligne : " .. tostring(l.texte.__texte))
 	local dit = {}
 	local Vrai = GameTooltip.AddLine
 	GameTooltip.AddLine = function(_, t) dit[#dit + 1] = t end
 	l.__scripts.OnEnter(l)
 	GameTooltip.AddLine = Vrai
 	dit = table.concat(dit, "\n")
-	assert(dit:find("Personne dans la guilde") and dit:find("Butin"), "l'infobulle ne dit pas où : " .. dit)
+	assert(dit:find("Personne dans la guilde") and dit:find("Tombe sur"), "l'infobulle ne dit pas où : " .. dit)
+	-- le vendeur d'un plan n'est pas un monstre à tuer ; deux recettes du même plan ne font qu'une ligne
+	local pistes = ns.OuTrouver(18239, 9)
+	assert(pistes[1].genre == "Marchand" and #pistes == 1, "patron des Gants en peau d'ombre : " .. #pistes .. " pistes")
+	local parPlan = {}
+	for _, x in ipairs((ns.RecettesManquantes("TC", {}))) do
+		assert(not (x.plan and parPlan[x.plan]), "deux lignes pour le plan " .. tostring(x.plan))
+		if x.plan then parPlan[x.plan] = x end
+	end
+	for _, x in ipairs((ns.RecettesManquantes("TC", { i217270 = true }))) do assert(x.code ~= "i8187", "connue sous son autre numéro") end
 	Clic(l, "RightButton")
 	assert(fiche == 7975, "clic droit : le plan")
 	Clic(l, "LeftButton")

@@ -369,7 +369,9 @@ ns.OuTrouver = function(objet, max)
 	local faction = UnitFactionGroup and UnitFactionGroup("player")
 	local autre = (faction == "Alliance" and "H") or (faction == "Horde" and "A") or nil
 	local marchand, montrer
+	local vend = {} -- (la base donne aussi ces marchands comme « butin » : ils le vendent, on ne les tue pas pour ça)
 	for _, id in ipairs(s and s.marchands or {}) do
+		vend[id] = true
 		local p = Sources().pnj[id]
 		if p and p.faction ~= autre then
 			local m = Carte("Marchand : " .. p.nom, p.zone, p.points, { 1, 0.82, 0 })
@@ -409,17 +411,19 @@ ns.OuTrouver = function(objet, max)
 
 	local monstres, vus = {}, {}
 	for _, x in ipairs(ns.SourcesWowdex and ns.SourcesWowdex(objet) or {}) do
-		if x.k >= CORPS_MIN then
+		if x.k >= CORPS_MIN and not vend[x.id] then
 			vus[x.id] = true
 			monstres[#monstres + 1] = { id = x.id, nom = x.nom, taux = 100 * x.n / x.k }
 		end
 	end
 	for _, x in ipairs(ns.MonstresBase and ns.MonstresBase(objet) or {}) do
-		if not vus[x.id] then vus[x.id] = true; monstres[#monstres + 1] = x end
+		if not vus[x.id] and not vend[x.id] then vus[x.id] = true; monstres[#monstres + 1] = x end
 	end
 	-- (ceux dont personne ne connaît le taux : seulement s'il n'y a pas mieux)
 	if #monstres == 0 then
-		for _, id in ipairs(s and s.butin or {}) do monstres[#monstres + 1] = { id = id } end
+		for _, id in ipairs(s and s.butin or {}) do
+			if not vend[id] then monstres[#monstres + 1] = { id = id } end
+		end
 	end
 	for _, m in ipairs(monstres) do
 		local p = m.taux and Sources().pnj[m.id]
@@ -443,6 +447,16 @@ ns.OuTrouver = function(objet, max)
 		if Sources().quetes[q] then Ajouter("Quête", Sources().quetes[q]) end
 	end
 	if #pistes == 0 then Recolte(true) end
+	-- (vendu seulement chez l'autre faction : le dire vaut mieux que « aucune piste »)
+	if #pistes == 0 then
+		for _, id in ipairs(s and s.marchands or {}) do
+			local p = Sources().pnj[id]
+			if p then
+				Ajouter("Marchand", p.nom .. " (faction adverse)", p.zone, nil, Carte("Marchand : " .. p.nom, p.zone, p.points, { 1, 0.82, 0 }))
+				break
+			end
+		end
+	end
 	local total = #pistes
 	if total == 0 then
 		local indication = IndicationType(objet)

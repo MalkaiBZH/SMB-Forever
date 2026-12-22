@@ -1277,25 +1277,51 @@ local function ActionRecette(x)
 	return nil
 end
 
--- Où apprendre une recette manquante, dans son infobulle ; rend la piste à montrer sur la carte, s'il y en a une
+-- Comment avoir un plan, en clair : une phrase par genre de piste (ns.OuTrouver), et un mot pour la ligne
+local PHRASES = { Marchand = "À acheter à %s", Butin = "Tombe sur : %s", ["Quête"] = "Récompense de la quête : %s", ["Récolte"] = "Dans : %s" }
+local MOTS_PISTE = { Marchand = "marchand", Butin = "butin", ["Quête"] = "quête", ["Récolte"] = "coffre" }
+-- les pistes d'un plan, la plus sûre d'abord : l'acheter, le recevoir d'une quête, puis la chance
+local SURETE = { Marchand = 1, ["Quête"] = 2, Butin = 3, ["Récolte"] = 4 }
+local function PistesPlan(plan)
+	local pistes = plan and ns.OuTrouver and ns.OuTrouver(plan, 100) or {}
+	for i, p in ipairs(pistes) do p.rang = (SURETE[p.genre] or 5) * 1000 + i end
+	table.sort(pistes, function(a, b) return a.rang < b.rang end)
+	return pistes
+end
+local motsPlan = {} -- [plan] = mot de sa première piste (la chercher coûte : une fois par plan)
+local function MotDuPlan(plan)
+	if not motsPlan[plan] then
+		local p = PistesPlan(plan)[1]
+		motsPlan[plan] = p and MOTS_PISTE[p.genre] or "plan"
+	end
+	return motsPlan[plan]
+end
+
+-- Infobulle d'une recette manquante : d'abord comment l'avoir. Pas celle de l'objet (caractéristiques, comparaison
+-- avec l'objet porté, lignes d'autres addons) : elle noyait la réponse (7.23.1).
 local function InfobulleManquante(x)
-	GameTooltip:AddLine("Personne dans la guilde ne la connaît", 1, 0.82, 0)
-	GameTooltip:AddLine(("Niveau de métier : %d environ"):format(x.manquante.seuil), 1, 1, 1)
+	GameTooltip:SetText(InfoRecette(x.code) or "?", 1, 0.82, 0)
+	GameTooltip:AddLine("Personne dans la guilde ne la connaît.", 0.6, 0.6, 0.6)
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine("Comment l'apprendre", 1, 0.82, 0)
 	local montrer
 	if x.manquante.plan then
 		local nom, lien = InfoObjet(x.manquante.plan)
-		GameTooltip:AddLine("Avec un plan : " .. (lien or nom or "…"), 1, 1, 1)
-		local pistes, total = {}, 0
-		if ns.OuTrouver then pistes, total = ns.OuTrouver(x.manquante.plan, 4) end
-		for _, p in ipairs(pistes) do
-			GameTooltip:AddLine(("  %s : %s%s%s"):format(p.genre, p.nom, p.zone and (" · " .. p.zone) or "",
+		GameTooltip:AddLine("Il faut l'objet " .. (lien or nom or "…"), 1, 1, 1)
+		local pistes = PistesPlan(x.manquante.plan)
+		for i = 1, math.min(#pistes, 4) do
+			local p = pistes[i]
+			GameTooltip:AddLine(("  %s%s%s"):format((PHRASES[p.genre] or (p.genre .. " : %s")):format(p.nom), p.zone and (" · " .. p.zone) or "",
 				p.taux and (" · " .. VERT .. p.taux .. "|r") or ""), 0.85, 0.8, 0.7)
-			montrer = montrer or p.Montrer
+			if p.Montrer and not montrer then montrer = p.nom end
 		end
-		if total > #pistes then GameTooltip:AddLine(("  et %d autres"):format(total - #pistes), 0.6, 0.6, 0.6) end
+		if #pistes == 0 then GameTooltip:AddLine("  Aucune piste connue.", 0.6, 0.6, 0.6) end
+		if #pistes > 4 then GameTooltip:AddLine(("  et %d autres"):format(#pistes - 4), 0.6, 0.6, 0.6) end
 	else
-		GameTooltip:AddLine("Auprès d'un entraîneur", 1, 1, 1)
+		GameTooltip:AddLine("Auprès d'un entraîneur de ce métier, dans une capitale par exemple.", 1, 1, 1)
 	end
+	GameTooltip:AddLine(("Niveau de métier : %d environ"):format(x.manquante.seuil), 1, 1, 1)
+	GameTooltip:AddLine(" ")
 	if #x.qui == 0 then
 		GameTooltip:AddLine("Personne n'a encore le niveau.", 0.6, 0.6, 0.6)
 	else
@@ -1306,7 +1332,8 @@ local function InfobulleManquante(x)
 			GameTooltip:AddDoubleLine(NomJoueur(a.f.e.nom or a.f.cle) .. (a.f.moi and " (toi)" or ""), tostring(a.n), r, g, b, 0.6, 0.6, 0.6)
 		end
 	end
-	if montrer then GameTooltip:AddLine("Clic : voir sur la carte", 0.3, 1, 0.3) end
+	GameTooltip:AddLine(" ")
+	if montrer then GameTooltip:AddLine("Clic : voir " .. montrer .. " sur la carte", 0.3, 1, 0.3) end
 	if x.manquante.plan and ns.OuvrirFiche then GameTooltip:AddLine("Clic droit : le plan dans l'encyclopédie", 0.6, 0.6, 0.6) end
 end
 
@@ -1343,16 +1370,16 @@ local function CreerRecette(parent)
 		local x = self.x
 		if not x then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if not (self.hyper and pcall(GameTooltip.SetHyperlink, GameTooltip, self.hyper)) then
-			GameTooltip:SetText(self.texte:GetText() or "?")
-		end
-		GameTooltip:AddLine(" ")
 		if x.manquante then
 			InfobulleManquante(x)
 			GameTooltip:AddLine("Maj-clic : lien dans la discussion", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 			return
 		end
+		if not (self.hyper and pcall(GameTooltip.SetHyperlink, GameTooltip, self.hyper)) then
+			GameTooltip:SetText(self.texte:GetText() or "?")
+		end
+		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(#x.qui > 1 and (#x.qui .. " artisans savent la faire :") or "Un seul artisan sait la faire :", 1, 0.82, 0)
 		for i = 1, math.min(#x.qui, 8) do
 			local a = x.qui[i]
@@ -1384,7 +1411,7 @@ local function CreerRecette(parent)
 			return
 		end
 		if x.manquante then
-			for _, p in ipairs(x.manquante.plan and ns.OuTrouver and (ns.OuTrouver(x.manquante.plan, 4)) or {}) do
+			for _, p in ipairs(PistesPlan(x.manquante.plan)) do
 				if p.Montrer then p.Montrer(); return end
 			end
 			return
@@ -1402,7 +1429,7 @@ local function RemplirRecette(l, x)
 	local plan = ns.RecetteDePlan and ns.RecetteDePlan(reg.metier, x.code)
 	local suite = plan and "  |cff9c937f· plan|r" or ""
 	if x.manquante then
-		suite = ("  |cff9c937f· %s · niv. %d|r"):format(x.manquante.plan and "plan" or "entraîneur", x.manquante.seuil)
+		suite = ("  |cff9c937f· %s · niv. %d|r"):format(x.manquante.plan and MotDuPlan(x.manquante.plan) or "entraîneur", x.manquante.seuil)
 	end
 	l.texte:SetText((nom or "|cff9c937fchargement…|r") .. suite)
 	local qc = qualite and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[qualite]
