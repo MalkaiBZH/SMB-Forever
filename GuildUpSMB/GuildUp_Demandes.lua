@@ -23,6 +23,12 @@
 -- Bulles (catégorie « demandes ») : nouvelle demande que je peux honorer (j'ai l'objet dans mes sacs ou ma
 -- banque, ou je sais le fabriquer) ; ma demande prise, libérée ou honorée ; une demande que j'avais prise
 -- retirée ou reçue. Ligne « Miko demande cet objet » dans les infobulles d'objets du jeu.
+-- « Quelqu'un en a besoin » (7.21.0) : quand un objet échangeable demandé par un membre arrive dans mes sacs (butin,
+-- récolte, fabrication, courrier…), une bulle le dit, avec combien j'en ai ; une seconde quand j'ai toute la
+-- quantité. Une demande déjà prise par un autre ne compte pas ; une que j'ai prise prévient seulement quand j'ai tout.
+-- Une fois chacune par session. Un simple retrait à la banque n'est pas une arrivée.
+-- « Où le trouver » (7.21.0, ns.OuTrouver, GuildUp_Carnet.lua) : au survol d'une demande, les meilleures pistes ;
+-- clic, la première sur la carte ; clic droit, la fiche de l'encyclopédie. Rien de tout ça ne passe par le réseau.
 -- Page (kit ns.UI) : à gauche, « Nouvelle demande » (Ressource ou Artisanat, objet à chercher dans tout le
 -- jeu ou à glisser, quantité, Publier) et « Mes demandes » ; à droite, « Demandes de la guilde » (filtres
 -- Toutes / Je peux aider / Prises par moi). ns.OuvrirDemandes(objet, genre, qte) ouvre la page avec le
@@ -175,6 +181,24 @@ local function Jai(objet)
 end
 ns.Jai = Jai
 
+-- « Quelqu'un en a besoin » : compare ce que j'ai à la lecture d'avant (sacs et banque ensemble)
+local totaux                  -- [objet] = nombre à la dernière lecture ; nil avant la première
+local dites = {}              -- [clé de la demande] = 1 : dit que j'en ai ; 2 : dit que j'ai tout
+local SignalerArrivees        -- (plus bas : il lui faut Bulle)
+local function NoterTotaux()
+	local t = {}
+	for objet, n in pairs(sacs) do t[objet] = n end
+	for objet, n in pairs(Banque()) do t[objet] = (t[objet] or 0) + n end
+	local avant = totaux
+	totaux = t
+	if not avant then return end
+	local arrives
+	for objet, n in pairs(t) do
+		if n > (avant[objet] or 0) then arrives = arrives or {}; arrives[objet] = n end
+	end
+	if arrives then SignalerArrivees(arrives) end
+end
+
 local function SaisFabriquer(objet)
 	return ns.JeSaisFabriquer and ns.JeSaisFabriquer(objet) or false
 end
@@ -194,6 +218,31 @@ local function Bulle(titre, texte, son)
 	if ns.Notifier then
 		ns.Notifier("demandes", titre, texte, son, function() if ns.OuvrirDemandes then ns.OuvrirDemandes() end end)
 	end
+end
+
+SignalerArrivees = function(arrives)
+	local moi = MaCle()
+	local lignes, complet = {}, false
+	for k, d in pairs(Guilde() or {}) do
+		local n = arrives[d.objet]
+		local prise = d.etat == "P" and d.preneur == moi
+		if n and d.auteur ~= moi and (d.etat == "O" or prise) and DansLaGuilde(d.auteur) then
+			local tout = n >= d.qte
+			local palier = tout and 2 or 1
+			if palier > (dites[k] or 0) and (tout or not prise) then
+				dites[k] = palier
+				complet = complet or tout
+				lignes[#lignes + 1] = { maj = d.maj, texte = ("%s : %s%s — %s"):format(NomJoueur(d.auteur), NomObjet(d.objet),
+					TexteQte(d.qte), (tout and d.qte > 1) and "tu as tout" or ("tu en as " .. n)) }
+			end
+		end
+	end
+	if #lignes == 0 then return end
+	table.sort(lignes, function(a, b) return a.maj < b.maj end) -- (la plus ancienne demande d'abord)
+	local textes = {}
+	for i = 1, math.min(3, #lignes) do textes[i] = lignes[i].texte end
+	if #lignes > 3 then textes[4] = ("et %d autres demandes"):format(#lignes - 3) end
+	Bulle("Quelqu'un en a besoin", table.concat(textes, "\n"), complet and "TELL_MESSAGE" or nil)
 end
 
 -- enregistre d (plus récent que ce que je connais) ; renvoie l'ancienne version (ou false si d est
@@ -570,6 +619,7 @@ local genreChoisi = "R"
 local filtre = 1               -- 1 toutes, 2 je peux aider, 3 prises par moi
 local HAUTEUR_LIGNE, ECART_LIGNE = 46, 4
 local MAX_RES = 10
+local MAX_PISTES = 4            -- lignes « Où le trouver » au survol d'une demande
 local FILTRES = { "Toutes", "Je peux aider", "Prises par moi" }
 
 -- icône et nom de l'objet (couleur de qualité), suivi de la quantité
@@ -606,6 +656,35 @@ local function CreerLigne(parent)
 		bulle:AddLine(("%s demandé%s par %s"):format(GENRES[x.d.genre], x.d.genre == "A" and " (artisanat)" or "", NomJoueur(x.d.auteur)), C.ors[1], C.ors[2], C.ors[3])
 		if x.jai then bulle:AddLine(("Tu en as %d (%s)"):format(x.jai, x.lieu or "sacs"), C.vert[1], C.vert[2], C.vert[3]) end
 		if x.fabrique then bulle:AddLine("Tu sais le fabriquer", C.vert[1], C.vert[2], C.vert[3]) end
+		local pistes, total = {}, 0
+		if ns.OuTrouver then pistes, total = ns.OuTrouver(x.d.objet, MAX_PISTES) end
+		local carte
+		if #pistes > 0 then
+			bulle:AddLine(" ")
+			bulle:AddLine("Où le trouver", C.ors[1], C.ors[2], C.ors[3])
+			for _, p in ipairs(pistes) do
+				bulle:AddLine(("%s : %s%s%s"):format(p.genre, p.nom, p.zone and (GRIS .. " · " .. p.zone .. "|r") or "",
+					p.taux and (" · " .. VERT .. p.taux .. "|r") or ""), C.texte[1], C.texte[2], C.texte[3])
+				carte = carte or p.Montrer
+			end
+			if total > #pistes then bulle:AddLine(("et %d autres"):format(total - #pistes), C.gris[1], C.gris[2], C.gris[3]) end
+		end
+		if ns.OuvrirFiche then
+			bulle:AddLine(" ")
+			bulle:AddLine(carte and "Clic : voir sur la carte · Clic droit : encyclopédie" or "Clic : encyclopédie", C.gris[1], C.gris[2], C.gris[3])
+		end
+	end)
+	-- clic : la première piste qu'on sait montrer sur la carte ; clic droit (ou aucune) : l'encyclopédie
+	pcall(r.RegisterForClicks, r, "LeftButtonUp", "RightButtonUp")
+	r:SetScript("OnClick", function(self, souris)
+		local d = self.x and self.x.d
+		if not d then return end
+		if souris ~= "RightButton" and ns.OuTrouver then
+			for _, p in ipairs((ns.OuTrouver(d.objet, MAX_PISTES))) do
+				if p.Montrer then p.Montrer(); return end
+			end
+		end
+		if ns.OuvrirFiche then ns.OuvrirFiche(d.objet, d.qte) end
 	end)
 	-- boutons : action posée à chaque mise à jour (r.action, r.action2)
 	r.bouton:SetScript("OnClick", function() if r.action then r.action() end end)
@@ -1106,6 +1185,7 @@ local function Relire()
 		prevuSacs = false
 		if banqueOuverte then LireBanque() end
 		LireSacs()
+		if pret then NoterTotaux() end
 		if ns.PageInterface and ns.PageInterface() == "demandes" then Rafraichir() end
 	end)
 end
@@ -1117,7 +1197,14 @@ ev:SetScript("OnEvent", function(_, event, a1)
 		if banqueOuverte or (tonumber(a1) or 0) <= (NUM_BAG_SLOTS or 4) then Relire() end
 	elseif event == "BANKFRAME_OPENED" then
 		banqueOuverte = true
-		C_Timer.After(0.3, function() LireBanque(); LireSacs(); Rafraichir() end)
+		totaux = nil -- (ce que la banque contenait déjà n'arrive pas : on repart de la lecture qui suit)
+		C_Timer.After(0.3, function()
+			LireBanque()
+			LireSacs()
+			totaux = nil
+			NoterTotaux()
+			Rafraichir()
+		end)
 	elseif event == "BANKFRAME_CLOSED" then
 		banqueOuverte = false
 	elseif event == "GET_ITEM_INFO_RECEIVED" or event == "GUILD_ROSTER_UPDATE" then
@@ -1128,6 +1215,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
 		C_Timer.After(18, function()
 			pcall(Purger)
 			LireSacs()
+			NoterTotaux()
 			pret = true
 			pcall(Migrer)
 			Envoyer("Q")

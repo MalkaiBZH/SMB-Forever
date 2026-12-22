@@ -170,6 +170,13 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
     jamais séparer deux entrées de même date (`0, -1` quand il n'y a rien). La liste doit être rangée par date croissante.
   - Couvert par `outils/essais/rattrapage.lua` : deux joueurs, les vrais modules, et du direct pendant le rattrapage.
     Tout nouveau rattrapage passe par là et y ajoute son étape.
+- Records d'instances (`GuildUp_Instances.lua`, 7.20.2) : le jeu ne dit pas quel est le boss final, c'est la table `FINALS`
+  (par numéro d'instance, par aile, morceaux de nom en français et en anglais). Une instance qui n'y est pas suit une autre
+  règle (le plus de boss, puis le plus court) : **y ajouter tout nouveau donjon de Forever**. Le champ `a` d'une aile
+  passe sur le réseau : ne pas le renommer.
+- `ns.OuTrouver(objet, max)` (`GuildUp_Carnet.lua`, 7.21.0) : les meilleures pistes pour un objet, tirées de
+  `GuildUp_Sources.lua`, des taux de la guilde et de `ns.MonstresBase` (`GuildUp_Butin.lua`). Les coffres sont écartés sur
+  leur nom (`CONTENANTS`) : sans ça l'étoffe de lin se « récolte ».
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,
   `GuildUp_Demandes.lua` : une demande entière par message, la date la plus récente gagne, sauf qu'une

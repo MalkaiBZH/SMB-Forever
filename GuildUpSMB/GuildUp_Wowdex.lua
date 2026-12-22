@@ -2001,6 +2001,7 @@ local function TexteTaux(t)
 	local s = (("%.1f %%"):format(t)):gsub("%.", ",")
 	return s
 end
+ns.TexteTaux = TexteTaux
 -- butin d'un monstre : objets observés (taux sur les corps fouillés, guilde ou moi), puis ceux du bestiaire
 -- jamais vus tomber ; { objet, n, corps } du plus fréquent au plus rare
 local function ButinAffiche(id)

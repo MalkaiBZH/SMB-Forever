@@ -39,6 +39,7 @@ Charger("GuildUp_Demandes.lua")
 local ev
 for _, f in ipairs(cadres) do if f.__scripts.OnEvent then ev = f end end
 local ecouteur = client.Ecouteur()
+local CreerPage = client.CreerPage()
 
 ev.__scripts.OnEvent(ev, "PLAYER_ENTERING_WORLD") -- c'est là que l'oubli passe, et que « Q » part
 
@@ -127,6 +128,101 @@ Etape("le relais renvoie aussi les demandes finies, pour celui qui revient", fun
 	assert(vus["a3H"], "une demande honorée n'est pas relayée : celui qui revient la croira encore ouverte")
 	assert(vus["a1X"], "une demande retirée n'est pas relayée : c'est ce qui la faisait réapparaître")
 	assert(vus["recentXX"], "la trace gardée d'un ancien retrait n'est pas relayée")
+end)
+
+-- mes sacs, pilotés par l'essai : { [objet] = nombre } ; et ma banque, lue quand elle est ouverte
+local mesSacs, maBanque = {}, {}
+local function Cases(sac) return sac == 0 and mesSacs or sac == -1 and maBanque or {} end
+C_Container = {
+	GetContainerNumSlots = function(sac) local n = 0 for _ in pairs(Cases(sac)) do n = n + 1 end return n end,
+	GetContainerItemInfo = function(sac, c)
+		local l = {}
+		for o, n in pairs(Cases(sac)) do l[#l + 1] = { itemID = o, stackCount = n, isBound = false } end
+		return l[c]
+	end,
+}
+local bulles = client.bulles
+local function Sacs(objet, n)
+	mesSacs[objet] = n
+	for i = #bulles, 1, -1 do bulles[i] = nil end
+	ev.__scripts.OnEvent(ev, "BAG_UPDATE_DELAYED")
+	return bulles[1]
+end
+
+Etape("un objet demandé arrive dans mes sacs : une bulle, puis une autre quand j'ai tout", function()
+	assert(not Sacs(ETOFFE, nil), "une bulle pour rien")
+	Recevoir("b1", maintenant - 100, "O", nil, AUTEUR)
+	local b = Sacs(ETOFFE, 2)
+	assert(b and b.titre == "Quelqu'un en a besoin" and b.texte:find("Ronan") and b.texte:find("tu en as 2"), "pas de bulle à l'arrivée")
+	assert(not Sacs(ETOFFE, 3), "la même bulle à chaque objet ramassé")
+	b = Sacs(ETOFFE, 5)
+	assert(b and b.texte:find("tu as tout"), "pas de bulle quand la quantité y est")
+	assert(not Sacs(ETOFFE, 9), "une bulle de trop")
+end)
+
+Etape("ni la banque, ni une demande prise par un autre, ne font de bulle ; la mienne, quand j'ai tout", function()
+	Sacs(ETOFFE, nil)
+	Recevoir("b1", maintenant - 90, "X", nil, AUTEUR)
+	Recevoir("b2", maintenant - 80, "O", nil, AUTEUR)
+	maBanque[ETOFFE] = 20
+	for i = #bulles, 1, -1 do bulles[i] = nil end
+	ev.__scripts.OnEvent(ev, "BANKFRAME_OPENED")
+	assert(#bulles == 0, "ouvrir la banque fait une bulle")
+	maBanque[ETOFFE] = 10
+	assert(not Sacs(ETOFFE, 10), "un retrait à la banque fait une bulle")
+	maBanque[ETOFFE], mesSacs[ETOFFE] = nil, nil
+	Sacs(ETOFFE, nil)
+	ev.__scripts.OnEvent(ev, "BANKFRAME_CLOSED")
+	Recevoir("b2", maintenant - 70, "P", PRENEUR, PRENEUR)
+	assert(not Sacs(ETOFFE, 6), "une bulle pour une demande qu'un autre a prise")
+	Sacs(ETOFFE, nil)
+	Recevoir("b2", maintenant - 60, "P", "Miko-Forever", PRENEUR)
+	assert(not Sacs(ETOFFE, 1), "une bulle avant d'avoir tout pour une demande que j'ai prise")
+	assert(Sacs(ETOFFE, 5), "pas de bulle quand j'ai tout pour la demande que j'ai prise")
+end)
+
+Etape("où le trouver : les vraies données, sur la page et au clic", function()
+	UnitFactionGroup = function() return "Alliance" end
+	for _, f in ipairs({ "GuildUp_Sources.lua", "GuildUp_Taux.lua", "GuildUp_Butin.lua", "GuildUp_Craft.lua", "GuildUp_Carnet.lua" }) do Charger(f) end
+	ns.TexteTaux = function(t) return ("%d %%"):format(t) end
+	ns.SourcesWowdex = function(o) return o == ETOFFE and { { id = 38, nom = "Monstre de la guilde", n = 9, k = 10 }, { id = 40, nom = "Trop peu", n = 1, k = 1 } } or {} end
+	local montre
+	ns.AfficherSurCarte = function(titre, g) montre = titre; assert(g[1].carte and #g[1].points > 0, "carte vide") end
+	local pistes, total = ns.OuTrouver(ETOFFE, 4)
+	assert(#pistes == 4 and total > 4, #pistes .. " pistes sur " .. total)
+	assert(pistes[1].nom:find("humanoïdes") and pistes[2].genre == "Butin" and pistes[2].taux == "90 %",
+		"le taux de la guilde ne passe pas en premier : " .. pistes[2].nom)
+	for _, p in ipairs(pistes) do print("      " .. p.genre .. " : " .. p.nom .. " · " .. tostring(p.zone) .. " · " .. tostring(p.taux)) end
+	local cuivre = ns.OuTrouver(2770, 4)
+	assert(cuivre[1].genre == "Récolte" and cuivre[1].zone, "le minerai de cuivre se récolte")
+	for _, p in ipairs(cuivre) do print("      " .. p.genre .. " : " .. p.nom .. " · " .. tostring(p.zone)) end
+	-- un cuir (Artisanat, Cuir) : à dépecer, pas dans les coffres
+	C_Item = { GetItemInfoInstant = function(o) return o, "", "", "", 1, 7, 6 end }
+	local cuir = ns.OuTrouver(2318, 4)
+	assert(cuir[1].nom:find("Dépeçage"), "le cuir : " .. cuir[1].nom)
+	for _, p in ipairs(cuir) do assert(p.genre ~= "Récolte", "le cuir se « récolte » : " .. p.nom) end
+	C_Item = nil
+	local barre = ns.OuTrouver(2840, 4)
+	assert(barre[1] and barre[1].genre == "Fabriqué", "la barre de cuivre se fond")
+	assert(#ns.OuTrouver(99999999, 4) == 0, "des pistes pour un objet inconnu")
+	-- la page : survol et clics d'une demande
+	Recevoir("b3", maintenant - 50, "O", nil, AUTEUR)
+	ns.BrancherDepot = function() end
+	local page = CreerPage(UIParent)
+	page.Maj()
+	local r
+	for _, l in ipairs(page.guilde.lignes) do if rawget(l, "x") and l.x.d.id == "b3" then r = l end end
+	assert(r, "la demande n'est pas sur la page")
+	local dit = {}
+	GameTooltip.AddLine = function(_, t) dit[#dit + 1] = t end
+	r.__scripts.OnEnter(r)
+	assert(table.concat(dit, "\n"):find("Où le trouver"), "le survol ne dit pas où le trouver")
+	r.__scripts.OnClick(r, "LeftButton")
+	assert(montre, "le clic ne montre rien sur la carte")
+	local fiche
+	ns.OuvrirFiche = function(o, n) fiche = o .. "x" .. n end
+	r.__scripts.OnClick(r, "RightButton")
+	assert(fiche == "2589x5", "le clic droit n'ouvre pas l'encyclopédie")
 end)
 
 Etape("le diagnostic parle", function()

@@ -277,18 +277,123 @@ Etape("chaque objet est rattaché au dernier boss tombé avant lui", function()
 	assert(TexteMontre("· Aboyeur"), "l'objet n'est pas rattaché au boss")
 end)
 
-Etape("le meilleur temps de la guilde est affiché", function()
-	-- une deuxième sortie aux Mortemines, plus courte, avec un boss : elle devient le record
-	local d = ns.Maintenant() - 7200
-	local id = ("%s-%s"):format(ns.Base36(d), ns.Base36(MORTEMINES))
-	ecouteur("GuildUpIns", ("S~%s~%s~%s~%s~Les Mortemines"):format(id, ns.Base36(MORTEMINES),
-		ns.Base36(d), ns.Base36(d + 1500)), "GUILD", "Ronan-Forever")
+-- une sortie reçue de Ronan : début il y a « age » secondes, durée totale, et ses boss { nom, secondes }
+local function SortieRecue(i, nom, age, duree, boss)
+	local d = ns.Maintenant() - age
+	local id = ("%s-%s"):format(ns.Base36(d), ns.Base36(i))
+	ecouteur("GuildUpIns", ("S~%s~%s~%s~%s~%s"):format(id, ns.Base36(i), ns.Base36(d), ns.Base36(d + duree), nom),
+		"GUILD", "Ronan-Forever")
 	ecouteur("GuildUpIns", ("M~%s~Ronan-Forever,Lena-Forever"):format(id), "GUILD", "Ronan-Forever")
-	ecouteur("GuildUpIns", ("B~%s~Edwin VanCleef:%s"):format(id, ns.Base36(1400)), "GUILD", "Ronan-Forever")
+	for _, b in ipairs(boss) do
+		ecouteur("GuildUpIns", ("B~%s~%s:%s"):format(id, b[1], ns.Base36(b[2])), "GUILD", "Ronan-Forever")
+	end
+	return id
+end
+local function Record(cle) return db.instances[GUILDE].rec[cle] end
+
+Etape("record : du début au boss final, et rien sans boss final", function()
+	-- abandonnée après un boss : plus courte que toutes les autres, et pourtant pas un record
+	SortieRecue(MORTEMINES, "Les Mortemines", 90000, 400, { { "Rhahk'Zor", 350 }, { "Sneed", 390 } })
+	-- finie : le temps s'arrête à VanCleef, pas à la sortie de l'instance une demi-heure plus tard
+	SortieRecue(MORTEMINES, "Les Mortemines", 80000, 4200, { { "Rhahk'Zor", 600 }, { "Edwin VanCleef", 2400 } })
+	-- arrivé pour le dernier combat : un seul boss, ce n'est pas un temps
+	SortieRecue(MORTEMINES, "Les Mortemines", 60000, 900, { { "Edwin VanCleef", 500 } })
+	OnUpdate(ev, 10)
+	local r = Record("36:")
+	assert(r and r.d == 2400, "record attendu 2400 s, vu " .. tostring(r and r.d))
+	assert(r.nb == 2 and #r.m == 2, "les membres du record manquent")
+	-- plus rapide, et moins rapide
+	SortieRecue(MORTEMINES, "Les Mortemines", 50000, 2100, { { "Rhahk'Zor", 500 }, { "Edwin VanCleef", 2000 } })
+	SortieRecue(MORTEMINES, "Les Mortemines", 40000, 3000, { { "Rhahk'Zor", 500 }, { "Edwin VanCleef", 2900 } })
+	OnUpdate(ev, 10)
+	assert(Record("36:").d == 2000, "le plus rapide n'a pas gagné : " .. Record("36:").d)
+end)
+
+Etape("record : une aile a le sien, en français comme en anglais", function()
+	SortieRecue(189, "Monastère écarlate", 30000, 1500, { { "Herod", 900 }, { "Grand Inquisiteur Whitemane", 1400 } })
+	SortieRecue(329, "Stratholme", 28000, 3000, { { "Timmy the Cruel", 700 }, { "Baron Rivendare", 2700 } })
+	OnUpdate(ev, 10)
+	assert(Record("189:arm").d == 900 and Record("189:cat").d == 1400, "les ailes du Monastère sont mélangées")
+	assert(Record("329:baron").d == 2700 and not Record("329:ecar"), "les côtés de Stratholme sont mélangés")
+end)
+
+Etape("record : instance inconnue, le plus de boss d'abord, puis le plus court", function()
+	SortieRecue(7777, "Donjon neuf", 26000, 600, { { "Un", 400 } })
+	SortieRecue(7777, "Donjon neuf", 22000, 2000, { { "Un", 400 }, { "Deux", 1800 } })
+	SortieRecue(7777, "Donjon neuf", 18000, 2000, { { "Un", 400 }, { "Deux", 1500 } })
+	OnUpdate(ev, 10)
+	assert(Record("7777:").b == 2 and Record("7777:").d == 1500, "mauvais record : " .. Record("7777:").d)
+end)
+
+Etape("les records survivent aux sorties oubliées, et se voient sur la page", function()
+	local c = db.instances[GUILDE]
+	local garde = c.s
+	c.s = {}
 	local p = client.CreerPage()(UIParent)
 	p.Ouvrir()
-	assert(TexteMontre("record de la guilde") or TexteMontre("meilleur temps de la guilde"),
-		"le record n'est pas affiché")
+	for _, f in ipairs(cadres) do
+		local b = rawget(f, "boutons")
+		if b and b[2] and b[2].texte.__texte == "Records" then b[2].__scripts.OnClick(b[2]) end
+	end
+	assert(TexteMontre("Stratholme (Côté Fléau)"), "les records ne sont pas listés")
+	assert(TexteMontre("33 min"), "le temps du record n'est pas affiché")
+	local survol
+	for _, f in ipairs(cadres) do if rawget(f, "record") then survol = f end end
+	survol.__scripts.OnEnter(survol)
+	c.s = garde
+	p.Ouvrir()
+	assert(TexteMontre("record"), "la sortie choisie ne parle pas du record")
+end)
+
+Etape("les records se comparent à la connexion, dans les deux sens", function()
+	local c = db.instances[GUILDE]
+	Vider()
+	ecouteur("GuildUpIns", "P~1", "GUILD", "Ronan-Forever")
+	local n = 0
+	for _, m in ipairs(envoyes) do if m:find("^R~") then n = n + 1; assert(#m <= 255, "message trop long") end end
+	assert(n == 5, "attendu 5 records envoyés, vu " .. n)
+	local somme = envoyes[#envoyes]:match("^P~(%w+)~Ronan%-Forever$")
+	assert(somme, "la somme du relais ne suit pas")
+	-- un autre membre reçoit tout ça : il a la même somme, et ne renvoie rien
+	local recus = {}
+	for i, m in ipairs(envoyes) do recus[i] = m end
+	local avant = c.rec
+	c.rec = {}
+	for _, m in ipairs(recus) do if m:find("^R~") then ecouteur("GuildUpIns", m, "GUILD", "Ronan-Forever") end end
+	Vider()
+	ecouteur("GuildUpIns", "P~" .. somme .. "~Miko-Forever", "GUILD", "Ronan-Forever")
+	assert(#envoyes == 0, "les records reçus ne donnent pas la même somme")
+	-- s'il a mieux, il l'envoie
+	c.rec["36:"].d = 1000
+	ecouteur("GuildUpIns", "P~" .. somme .. "~Miko-Forever", "GUILD", "Ronan-Forever")
+	assert(Envoye("^R~10~"), "le meilleur record n'est pas renvoyé")
+	-- un moins bon ne remplace pas le mien, une absurdité non plus
+	local B = ns.Base36
+	ecouteur("GuildUpIns", ("R~%s~~2~%s~%s~2~X~A,B"):format(B(36), B(1500), B(ns.Maintenant())), "GUILD", "Ronan-Forever")
+	ecouteur("GuildUpIns", ("R~%s~~2~%s~%s~2~X~A,B"):format(B(36), B(5), B(ns.Maintenant())), "GUILD", "Ronan-Forever")
+	assert(c.rec["36:"].d == 1000, "record écrasé : " .. c.rec["36:"].d)
+	c.rec = avant
+end)
+
+Etape("un boss dont l'heure est inconnue est transmis sans heure", function()
+	local id = SortieRecue(MORTEMINES, "Les Mortemines", 10000, 2000, { { "Sneed", 300 } })
+	ecouteur("GuildUpIns", ("B~%s~Gilnid,Cookie:0"):format(id), "GUILD", "Ronan-Forever")
+	Vider()
+	ecouteur("GuildUpIns", "Q~" .. ns.Base36(ns.Maintenant() - 11000), "GUILD", "Lena-Forever")
+	local m
+	for _, x in ipairs(envoyes) do if x:find("^B~") and x:find("Gilnid") then m = x end end
+	assert(m and m:find("Gilnid,") and not m:find("Gilnid:") and not m:find("Cookie:"), "heure inventée : " .. tostring(m))
+	assert(m:find("Sneed:" .. ns.Base36(300)), "l'heure connue est perdue : " .. m)
+end)
+
+Etape("le jeu ne donne pas de numéro d'instance : la sortie est notée quand même", function()
+	instance = { nom = "Donjon sans numéro" }
+	OnEvent(ev, "GROUP_ROSTER_UPDATE")
+	local s = Sorties()[#Sorties()]
+	assert(s.n == "Donjon sans numéro" and s.i >= 900000, "sortie non créée")
+	instance = nil
+	OnEvent(ev, "ZONE_CHANGED_NEW_AREA")
+	db.instances[GUILDE].s[s.id] = nil
 end)
 
 Etape("le rattrapage renvoie les plus anciennes d'abord, pour que « depuis » avance pas à pas", function()

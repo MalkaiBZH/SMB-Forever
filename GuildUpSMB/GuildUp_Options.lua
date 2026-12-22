@@ -1005,7 +1005,7 @@ end }
 
 -- ce qu'annonce chaque type de bulle (infobulle de sa case)
 local AIDES_NOTIFS = {
-	demandes = "Une bulle te prévient quand une demande de la guilde te concerne : une nouvelle demande que tu peux honorer, ou une des tiennes dont un membre s'occupe.",
+	demandes = "Une bulle te prévient quand une demande de la guilde te concerne : une nouvelle demande que tu peux honorer, un objet demandé qui arrive dans tes sacs, ou une des tiennes dont un membre s'occupe.",
 	aide = "Une bulle te prévient quand un membre appelle la guilde à l'aide, ou quand il te demande de l'inviter pour rejoindre ton layer.",
 	niveaux = "Une bulle t'annonce les montées de niveau des membres.",
 	metiers = "Une bulle t'annonce qu'un membre a appris un métier ou franchi un palier de métier.",

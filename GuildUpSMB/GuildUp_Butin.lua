@@ -12,7 +12,7 @@
 -- Ligne de ns.TAUX_BUTIN, tout en base 36 : pnj|objet:chance,objet:chance,… la chance en dix-millièmes
 -- (10000 = 100 %, 0 = lâché par ce monstre mais taux inconnu), les meilleures d'abord.
 --
--- Fournit : ns.ButinBase(pnj), ns.TauxBase(pnj, objet).
+-- Fournit : ns.ButinBase(pnj), ns.TauxBase(pnj, objet), ns.MonstresBase(objet).
 
 local NOM_ADDON, ns = ...
 
@@ -62,4 +62,29 @@ ns.TauxBase = function(pnj, objet)
 		if e.objet == objet then return e.taux end
 	end
 	return nil
+end
+
+-- l'inverse : les monstres qui lâchent cet objet avec un taux connu, { { id, taux }, … }, les meilleurs d'abord.
+-- (Parcourt toutes les lignes, quelques millièmes de seconde : gardé une fois calculé.)
+local parObjet = {}
+ns.MonstresBase = function(objet)
+	objet = tonumber(objet)
+	if not objet then return {} end
+	if parObjet[objet] then return parObjet[objet] end
+	local res = {}
+	local cherche = "," .. ns.Base36(objet) .. ":"
+	for pnj, ligne in pairs(Index()) do
+		ligne = "," .. ligne
+		local _, fin = ligne:find(cherche, 1, true)
+		if fin then
+			local taux = Pourcent(tonumber(ligne:match("^%w+", fin + 1) or "", 36))
+			if taux then res[#res + 1] = { id = pnj, taux = taux } end
+		end
+	end
+	table.sort(res, function(a, b)
+		if a.taux ~= b.taux then return a.taux > b.taux end
+		return a.id < b.id
+	end)
+	parObjet[objet] = res
+	return res
 end

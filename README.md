@@ -112,7 +112,10 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   son nom s'affiche et l'auteur est prévenu ; puis il l'honore (« C'est fait ! », ou « Reçu ! » côté auteur)
   ou la libère. Filtres Toutes / Je peux aider / Prises par moi ; « tu en as N » (sacs et banque) et « tu sais le
   fabriquer » sur chaque demande. Bulle pour une nouvelle demande que tu peux honorer ; ligne « X demande cet
-  objet » dans les infobulles d'objets. 20 demandes en cours au plus par membre ; les demandes honorées ou
+  objet » dans les infobulles d'objets. **Quelqu'un en a besoin** (7.21.0) : une bulle quand un objet demandé arrive
+  dans tes sacs, une autre quand tu as toute la quantité. **Où le trouver** (7.21.0) : au survol d'une demande, les
+  meilleures pistes (métier, marchand, récolte, monstres et leur taux) ; clic, la première sur la carte ; clic droit,
+  l'encyclopédie. 20 demandes en cours au plus par membre ; les demandes honorées ou
   retirées sont oubliées après 30 jours, comme les autres sans changement. Les demandes honorées
   entrent dans le fil d'activité. (Remplacent depuis la 4.0.0 les dons, besoins, commandes et projets de guilde.)
 - **Page Guilde** : tous les membres de la guilde, en ligne et hors ligne, avec tout ce que l'addon sait
@@ -277,8 +280,10 @@ passage : `~/.config/GuildUpSMB-MiseAJour/`.
   Activité avant) : l'historique des donjons et raids faits en guilde. Une sortie est notée dès que deux membres
   de la guilde au moins sont dans le même groupe dans une instance ; on y retrouve la date, la durée, les
   membres, les boss vaincus **dans l'ordre où ils sont tombés** (7.19.0) et le butin (vert et mieux) des membres,
-  lu dans les messages de butin ; chaque objet indique le boss qui venait de tomber. Le meilleur temps de la
-  guilde sur l'instance est rappelé sous la sortie choisie. Chacun envoie son butin et celui des membres sans
+  lu dans les messages de butin ; chaque objet indique le boss qui venait de tomber. Un temps va du
+  début de la sortie à la mort du boss final (7.20.2) : pas de temps sans lui. Les **records** de la guilde (un par
+  instance, ou par aile) ont leur liste, bouton « Records » à gauche ; ils sont gardés sans limite de durée et comparés
+  entre membres à la connexion. Chacun envoie son butin et celui des membres sans
   l'addon ; les sorties sont gardées 60 jours et renvoyées à la connexion par un membre en ligne, **des plus
   anciennes aux plus récentes**, page par page jusqu'à ce que tout soit arrivé (7.20.1). Une sortie finie laisse une ligne dans le fil
   d'activité, et l'entrée du menu porte une pastille quand les autres ont fait des sorties depuis ta dernière

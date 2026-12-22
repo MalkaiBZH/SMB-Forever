@@ -40,6 +40,18 @@
 --                                        entier (S, M, B, L)
 --   F~demandeur~t~reste                  fin de la page (7.20.1, GuildUp_Rattrapage.lua) : le demandeur a tout
 --                                        jusqu'à t, et son « depuis » (c.curseur) avance jusque-là
+--   P~somme                              je me connecte : voici la somme de mes records (7.20.2). Si le relais en a
+--                                        une autre, il envoie tous les siens, puis :
+--   P~somme~demandeur                    … la sienne : si celle du demandeur diffère encore, c'est lui qui a mieux,
+--                                        et il envoie les siens à son tour
+--   R~instance~aile~boss~durée~date~membres~nom~clé,clé,…   un record (autant de clés que le message en contient)
+--
+-- Records (7.20.2) : le temps d'une sortie va de son début à la mort du boss final (FINALS), pas à la sortie de
+-- l'instance. Une sortie sans boss final vaincu n'a donc pas de temps, et ne peut pas être un record ; une aile
+-- (Monastère écarlate, Stratholme…) a son propre record. Instance absente de FINALS : le plus de boss vaincus
+-- d'abord, puis le plus court jusqu'au dernier. Gardés sans limite de durée dans
+-- rec = { ["instance:aile"] = { i, a, n = nom, b = boss vaincus, d = durée, t = date, nb = membres, m = { clé, … } } },
+-- calculés par chacun une fois la sortie finie (r = true sur la sortie : déjà examinée), et comparés à la connexion.
 --
 -- Une sortie finie depuis plus de REPRISE secondes et vieille de moins de FIL_RECENT est écrite une fois au fil
 -- d'activité (ns.NoterActivite, genre « I ») : au bout de ce délai tout le monde a reçu les mêmes membres, boss et
@@ -60,6 +72,52 @@ local VERIF = 5                   -- secondes entre deux regards sur le groupe
 local RAPPEL = 300                -- une sortie en cours redit son heure de fin toutes les 5 min
 local RATTRAPAGE = 14 * 86400     -- on ne redemande jamais plus loin
 local FIL_RECENT = 3600           -- au-delà, une sortie finie n'est plus écrite au fil d'activité
+local TEMPS_MIN, TEMPS_MAX = 300, 86400 -- un temps hors de ces bornes n'est pas un record (arrivé pour la fin…)
+
+-- Le boss final de chaque instance (par numéro), ou de chaque aile : a = aile (sur le réseau, à ne pas changer),
+-- nom = son nom affiché, f = morceaux de son nom en français et en anglais, écrits comme ns.Simplifier les rend
+-- (minuscules, sans accent, espace pour l'apostrophe). Il faut un autre boss vaincu dans la sortie, sauf « seul » :
+-- un membre qui rejoint le groupe pour le dernier combat ne fait pas un temps.
+local FINALS = {
+	[33] = { { a = "", f = { "arugal" } } },
+	[34] = { { a = "", f = { "thredd" } } },
+	[36] = { { a = "", f = { "vancleef" } } },
+	[43] = { { a = "", f = { "mutanus" } } },
+	[47] = { { a = "", f = { "charlga" } } },
+	[48] = { { a = "", f = { "aku mai" } } },
+	[70] = { { a = "", f = { "archaedas" } } },
+	[90] = { { a = "", f = { "thermaplugg", "thermojoncteur" } } },
+	[109] = { { a = "", f = { "eranikus" } } },
+	[129] = { { a = "", f = { "amnennar" } } },
+	[189] = {
+		{ a = "cim", nom = "Cimetière", f = { "thalnos" }, seul = true },
+		{ a = "bib", nom = "Bibliothèque", f = { "doan" }, seul = true },
+		{ a = "arm", nom = "Armurerie", f = { "herod" }, seul = true },
+		{ a = "cat", nom = "Cathédrale", f = { "whitemane", "mograine" }, seul = true },
+	},
+	[209] = { { a = "", f = { "ukorz" } } },
+	[229] = { { a = "bas", nom = "Bas du pic", f = { "wyrmthalak" } }, { a = "haut", nom = "Haut du pic", f = { "drakkisath" } } },
+	[230] = { { a = "", f = { "thaurissan" } } },
+	[289] = { { a = "", f = { "gandling" } } },
+	[329] = {
+		{ a = "baron", nom = "Côté Fléau", f = { "rivendare", "vaillefendre" } },
+		{ a = "ecar", nom = "Côté écarlate", f = { "balnazzar" } },
+	},
+	[349] = { { a = "", f = { "theradras" } } },
+	[389] = { { a = "", f = { "taragaman" } } },
+	[429] = {
+		{ a = "est", nom = "Est", f = { "alzzin" } },
+		{ a = "ouest", nom = "Ouest", f = { "tortheldrin" } },
+		{ a = "nord", nom = "Nord", f = { "roi gordok", "king gordok" } },
+	},
+	[249] = { { a = "", f = { "onyxia" }, seul = true } },
+	[309] = { { a = "", f = { "hakkar" } } },
+	[409] = { { a = "", f = { "ragnaros" } } },
+	[469] = { { a = "", f = { "nefarian" } } },
+	[509] = { { a = "", f = { "ossirian" } } },
+	[531] = { { a = "", f = { "c thun" } } },
+	[533] = { { a = "", f = { "kel thuzad" } } },
+}
 
 local Normaliser = ns.Normaliser
 local NomJoueur = ns.NomJoueur -- (affichage : « Pseudo (Prénom) »)
@@ -88,6 +146,7 @@ local function Coffre()
 	if type(c.s) ~= "table" then c.s = {} end
 	if type(c.alias) ~= "table" then c.alias = {} end
 	if type(c.j) ~= "table" then c.j = {} end
+	if type(c.rec) ~= "table" then c.rec = {} end
 	return c
 end
 
@@ -160,12 +219,20 @@ local function Liste(ensemble)
 	return l
 end
 
+-- L'heure d'un boss, 0 si on ne la connaît pas. Jusqu'en 7.20.1, une heure inconnue était renvoyée comme « 0 seconde
+-- après le début », donc rangée comme l'heure du début : un boss ne tombe jamais là, on la lit comme inconnue.
+local function HeureBoss(s, quand)
+	quand = tonumber(quand) or 0
+	local debut = tonumber((s.id:match("^(%w+)%-")) or "", 36) or s.d
+	return (quand > s.d and quand ~= debut) and quand or 0
+end
+
 -- Les boss dans l'ordre où ils sont tombés (s.b[nom] = heure ; 0 pour ceux reçus au format d'avant la 7.19.0,
 -- qui restent donc en tête, faute de mieux). Rend { { nom, t }, … }.
 local function BossEnOrdre(s)
 	local l = {}
 	for nom, quand in pairs(s.b or {}) do
-		l[#l + 1] = { nom = nom, t = tonumber(quand) or 0 }
+		l[#l + 1] = { nom = nom, t = HeureBoss(s, quand) }
 	end
 	table.sort(l, function(a, b)
 		if a.t ~= b.t then return a.t < b.t end
@@ -178,9 +245,80 @@ end
 local function BossAvant(s, quand)
 	local trouve
 	for _, x in ipairs(BossEnOrdre(s)) do
-		if x.t > 0 and x.t <= quand then trouve = x.nom else break end
+		if x.t > quand then break end
+		if x.t > 0 then trouve = x.nom end
 	end
 	return trouve
+end
+
+--------------------------------------------------------------------------------
+-- Les records
+--------------------------------------------------------------------------------
+
+-- Les temps d'une sortie : { { a = aile, nom = son nom ou nil, b = boss vaincus, d = durée }, … }, vide si aucun
+-- boss final n'est tombé (ou si on ne sait pas quand)
+local function Temps(s)
+	local boss, res = BossEnOrdre(s), {}
+	local function Ajouter(aile, fin)
+		local d = fin - s.d
+		if fin > 0 and d >= TEMPS_MIN and d <= TEMPS_MAX then
+			res[#res + 1] = { a = aile.a, nom = aile.nom, b = #boss, d = d }
+		end
+	end
+	if not FINALS[s.i] then
+		-- instance inconnue : jusqu'au dernier boss, si on sait quand chacun est tombé
+		if #boss > 0 and boss[1].t > 0 then Ajouter({ a = "" }, boss[#boss].t) end
+		return res
+	end
+	for _, aile in ipairs(FINALS[s.i]) do
+		local fin = 0
+		for _, x in ipairs(boss) do
+			local nom = ns.Simplifier(x.nom)
+			for _, f in ipairs(aile.f) do
+				if nom:find(f, 1, true) and x.t > fin then fin = x.t end
+			end
+		end
+		if aile.seul or #boss >= 2 then Ajouter(aile, fin) end
+	end
+	return res
+end
+
+-- a bat-il b ? (à égalité, le plus ancien : tout le monde garde le même)
+local function Bat(a, b)
+	if not b then return true end
+	if not FINALS[a.i] and a.b ~= b.b then return a.b > b.b end
+	if a.d ~= b.d then return a.d < b.d end
+	return a.t < b.t
+end
+
+local function Garder(c, r)
+	local cle = r.i .. ":" .. r.a
+	if not Bat(r, c.rec[cle]) then return false end
+	c.rec[cle] = r
+	return true
+end
+
+-- une fois une sortie finie (REPRISE passé : tout le monde a reçu ses boss), ses temps sont comparés aux records
+local function ExaminerRecords()
+	local c = Coffre()
+	if not c then return end
+	local maintenant = Maintenant()
+	for id, s in pairs(c.s) do
+		if type(s) == "table" and not s.r and id ~= enCours and (s.f or 0) + REPRISE < maintenant then
+			s.r = true
+			for _, x in ipairs(Temps(s)) do
+				local m = Liste(s.m)
+				Garder(c, { i = s.i, a = x.a, n = s.n, b = x.b, d = x.d, t = s.d, nb = #m, m = m })
+			end
+		end
+	end
+end
+
+-- un nombre qui change dès qu'un record change
+local function SommeRecords(c)
+	local n = 0
+	for _, r in pairs(c.rec) do n = (n + r.i * 7919 + r.d * 31 + r.b + r.t % 1000003) % 1000000007 end
+	return n
 end
 
 local function MajVue()
@@ -219,7 +357,8 @@ end
 local function EnvoyerBoss(s)
 	local mots = {}
 	for _, x in ipairs(BossEnOrdre(s)) do
-		mots[#mots + 1] = Propre(x.nom) .. ":" .. Base36(math.max(0, math.floor(x.t - s.d)))
+		-- (heure inconnue : le nom seul, comme avant la 7.19.0)
+		mots[#mots + 1] = Propre(x.nom) .. (x.t > 0 and (":" .. Base36(math.floor(x.t - s.d))) or "")
 	end
 	EnvoyerEnMorceaux("B~" .. s.id .. "~", mots, 200)
 end
@@ -244,6 +383,35 @@ local function EnvoyerTout(s)
 		table.insert(parMembre[e.q], e)
 	end
 	for _, q in ipairs(Liste(parMembre)) do EnvoyerButin(s, q, parMembre[q]) end
+end
+
+local function EnvoyerRecords(c)
+	for _, cle in ipairs(Liste(c.rec)) do
+		local r = c.rec[cle]
+		local msg = ("R~%s~%s~%s~%s~%s~%s~%s~"):format(Base36(r.i), r.a, Base36(r.b), Base36(r.d), Base36(r.t),
+			Base36(r.nb), Propre(r.n))
+		local premier = true
+		for _, m in ipairs(r.m) do
+			if #msg + #m + 1 > 240 then break end
+			msg = msg .. (premier and "" or ",") .. m
+			premier = false
+		end
+		Envoyer(msg)
+	end
+end
+
+local function RecevoirRecord(c, msg)
+	local i, a, b, d, t, nb, nom, liste = msg:match("^R~(%w+)~(%w*)~(%w+)~(%w+)~(%w+)~(%w+)~([^~]*)~([^~]*)$")
+	if not i then return end
+	i, b, d, t, nb = tonumber(i, 36), tonumber(b, 36), tonumber(d, 36), tonumber(t, 36), tonumber(nb, 36)
+	if not (i and b and d and t and nb) or b < 1 or d < TEMPS_MIN or d > TEMPS_MAX or t > Maintenant() + 120 then return end
+	-- (une aile que je ne connais pas : version plus récente que la mienne)
+	local connue = not FINALS[i] and a == ""
+	for _, aile in ipairs(FINALS[i] or {}) do connue = connue or aile.a == a end
+	if not connue then return end
+	local m = {}
+	for cle in liste:gmatch("[^,]+") do m[#m + 1] = cle end
+	Garder(c, { i = i, a = a, n = nom, b = b, d = d, t = t, nb = nb, m = m })
 end
 
 local rattrapage = ns.Rattrapage({ envoyer = Envoyer, coffre = Coffre,
@@ -275,6 +443,20 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	elseif genre == "F" then
 		rattrapage.Recevoir(msg:sub(3))
 		return
+	elseif genre == "P" then
+		local somme, pour = msg:match("^P~(%w+)~?(.*)$")
+		somme = tonumber(somme or "", 36)
+		if not somme or not pret or somme == SommeRecords(c) then return end
+		if pour == "" then
+			if not (ns.EstLeRelais and ns.EstLeRelais(qui)) then return end
+			EnvoyerRecords(c)
+			Envoyer("P~" .. Base36(SommeRecords(c)) .. "~" .. qui)
+		elseif pour == moi then
+			EnvoyerRecords(c)
+		end
+		return
+	elseif genre == "R" then
+		RecevoirRecord(c, msg)
 	elseif genre == "S" then
 		local id, i, d, f, nom = msg:match("^S~([%w%-]+)~(%w+)~(%w+)~(%w+)~(.*)$")
 		i, d, f = tonumber(i or "", 36), tonumber(d or "", 36), tonumber(f or "", 36)
@@ -292,14 +474,15 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 		local debut = tonumber((id:match("^(%w+)%-")) or "", 36) or s.d
 		for bout in liste:gmatch("[^,]+") do
 			local nom, quand = bout:match("^(.-):(%w+)$")
-			if nom and nom ~= "" then
-				quand = debut + (tonumber(quand, 36) or 0)
-			else
-				nom, quand = bout, 0 -- format d'avant la 7.19.0 : on ne sait pas quand
-			end
-			local avant = tonumber(s.b[nom])
+			quand = nom and tonumber(quand, 36) or 0
+			if not nom or nom == "" then nom = bout end -- format d'avant la 7.19.0 : on ne sait pas quand
+			-- (« :0 » : une heure inconnue renvoyée par une version d'avant la 7.20.2)
+			quand = quand > 0 and debut + quand or 0
 			-- la première heure connue gagne (0 = inconnue, qu'une vraie heure remplace)
-			if s.b[nom] == nil or (avant or 0) == 0 then s.b[nom] = quand end
+			if s.b[nom] == nil or (quand > 0 and HeureBoss(s, s.b[nom]) == 0) then
+				s.b[nom] = quand
+				s.r = nil -- (à réexaminer pour les records)
+			end
 		end
 	elseif genre == "L" then
 		local id, q, liste = msg:match("^L~([%w%-]+)~([^~]+)~(.+)$")
@@ -328,8 +511,14 @@ local function InstanceActuelle()
 	if not ok or Secrete(genre) or (genre ~= "party" and genre ~= "raid") then return nil end
 	if Secrete(id) then return nil end
 	id = tonumber(id)
-	if not id then return nil end
 	if Secrete(nom) then nom = nil end
+	if not id then
+		-- le jeu ne donne pas de numéro : un numéro tiré du nom, le même chez tous (loin des vrais)
+		if not nom or nom == "" then return nil end
+		id = 0
+		for k = 1, #nom do id = (id * 31 + nom:byte(k)) % 90001 end
+		id = 900000 + id
+	end
 	return id, nom
 end
 
@@ -455,7 +644,7 @@ local function BossVaincu(nom)
 	if not nom or Secrete(nom) or nom == "" then return end
 	local c = Coffre()
 	local s = c and enCours and Trouver(c, enCours)
-	if not s or (tonumber(s.b[nom]) or 0) > 0 then return end
+	if not s or HeureBoss(s, s.b[nom]) > 0 then return end
 	s.b[nom] = Maintenant()
 	EnvoyerBoss(s)
 	MajVue()
@@ -566,6 +755,15 @@ local function Nombre(n, un, plusieurs)
 	return n .. " " .. (n > 1 and plusieurs or un)
 end
 
+-- « Stratholme (Côté Fléau) »
+local function NomRecord(r)
+	local nom = NomInstance(r)
+	for _, aile in ipairs(FINALS[r.i] or {}) do
+		if aile.a == r.a and aile.nom then return nom .. " (" .. aile.nom .. ")" end
+	end
+	return nom
+end
+
 -- qualité d'un objet du butin, gardée dans l'entrée (champ k, local, jamais envoyé) dès que le jeu la connaît
 local function QualiteButin(e)
 	if e.k then return e.k end
@@ -597,20 +795,6 @@ local function ButinParMembre()
 	return compte
 end
 ns.ButinParMembre = ButinParMembre -- (lu par outils/essais/instances.lua)
-
--- Le meilleur temps de la guilde sur une instance, parmi les sorties gardées. Une sortie sans aucun boss ne
--- compte pas : trois minutes pour aller chercher un corps feraient un record imbattable et absurde.
-local function MeilleurTemps(i)
-	local c = Coffre()
-	local duree, quand
-	for _, s in pairs(c and c.s or {}) do
-		if type(s) == "table" and s.i == i and next(s.b or {}) then
-			local d = (s.f or 0) - (s.d or 0)
-			if d > 0 and (not duree or d < duree) then duree, quand = d, s.d end
-		end
-	end
-	return duree, quand
-end
 
 -- Une sortie finie et calmée est écrite une fois au fil d'activité. La ligne est calculée à partir des données
 -- rangées, les mêmes chez tout le monde au bout de REPRISE, et notée sous la clé du premier membre dans l'ordre
@@ -667,10 +851,17 @@ local function CreerVue(zone)
 	vue = f
 
 	-- en bas à gauche, le butin de chaque membre : verts, bleus, épiques
-	local compteurs = UI.Carte(f, "Butin par membre")
+	local compteurs = UI.Carte(f, "")
 	compteurs:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
 	compteurs:SetSize(LARGEUR_LISTE, HAUT_COMPTEURS)
-	compteurs.vide:SetText("Aucun objet vert ou mieux pour l'instant.")
+	-- deux volets : le butin de chaque membre, ou les records de la guilde
+	local volet = 1
+	compteurs.puces = UI.Puces(compteurs, { "Butin", "Records" }, function(i)
+		volet = i
+		f.Maj()
+		compteurs.liste:Haut()
+	end)
+	compteurs.puces:SetPoint("TOPLEFT", compteurs, "TOPLEFT", 10, -6)
 	-- trois colonnes de chiffres, à droite d'une rangée
 	local function Colonnes(r, modele)
 		r.cols = {}
@@ -684,7 +875,7 @@ local function CreerVue(zone)
 	end
 	local entete = CreateFrame("Frame", nil, compteurs)
 	entete:SetHeight(18)
-	entete:SetPoint("TOPLEFT", compteurs, "TOPLEFT", 14, -36)
+	entete:SetPoint("TOPLEFT", compteurs, "TOPLEFT", 14, -38)
 	entete:SetPoint("RIGHT", compteurs, "RIGHT", -22, 0)
 	Colonnes(entete, "GameFontNormalSmall")
 	for k, x in ipairs(QUALITES) do entete.cols[k]:SetText(x.couleur .. x.nom .. "|r") end
@@ -710,7 +901,64 @@ local function CreerVue(zone)
 		compteurs.lignes[i] = l
 		return l
 	end
+	-- les records : instance (et aile) à gauche, temps à droite ; date, boss et membres au survol
+	compteurs.records = {}
+	local function LigneRecord(i)
+		local l = compteurs.records[i]
+		if l then return l end
+		l = CreateFrame("Button", nil, compteurs.liste.contenu)
+		l:SetHeight(HAUT_COMPTEUR)
+		l:SetPoint("TOPLEFT", compteurs.liste.contenu, "TOPLEFT", 0, -(i - 1) * HAUT_COMPTEUR)
+		l:SetPoint("RIGHT", compteurs.liste.contenu, "RIGHT", 0, 0)
+		l.temps = UI.Texte(l, "GameFontHighlight", C.ors)
+		l.temps:SetPoint("RIGHT", l, "RIGHT", -4, 0)
+		l.temps:SetJustifyH("RIGHT")
+		l.nom = UI.Texte(l, "GameFontHighlight", C.texte)
+		l.nom:SetPoint("LEFT", l, "LEFT", 0, 0)
+		l.nom:SetPoint("RIGHT", l.temps, "LEFT", -6, 0)
+		l.nom:SetJustifyH("LEFT")
+		l:SetScript("OnEnter", function(self)
+			local r = self.record
+			if not r then return end
+			local noms = {}
+			for _, cle in ipairs(r.m) do noms[#noms + 1] = NomJoueur(cle) end
+			if r.nb > #r.m then noms[#noms + 1] = ("et %d autres"):format(r.nb - #r.m) end
+			UI.MontrerInfobulle(self, NomRecord(r), ("%s, le %s · %s\nAvec : %s"):format(Duree(r.d),
+				date and date("%d/%m/%Y", r.t) or "?", Nombre(r.b, "boss vaincu", "boss vaincus"), table.concat(noms, ", ")))
+		end)
+		l:SetScript("OnLeave", function() UI.CacherInfobulle() end)
+		compteurs.records[i] = l
+		return l
+	end
+	local function MajRecords()
+		local liste = {}
+		local c = Coffre()
+		for _, r in pairs(c and c.rec or {}) do liste[#liste + 1] = r end
+		table.sort(liste, function(a, b)
+			local na, nb = NomRecord(a), NomRecord(b)
+			if na ~= nb then return na < nb end
+			return a.i < b.i
+		end)
+		for i, r in ipairs(liste) do
+			local l = LigneRecord(i)
+			l.record = r
+			l.nom:SetText(NomRecord(r))
+			l.temps:SetText(Duree(r.d))
+			l:Show()
+		end
+		for i = #liste + 1, #compteurs.records do compteurs.records[i]:Hide() end
+		for _, l in ipairs(compteurs.lignes) do l:Hide() end
+		entete:Hide()
+		compteurs.vide:SetText("Aucun record pour l'instant. Un temps compte du début de la sortie à la mort du boss final ; il est noté un quart d'heure après la fin.")
+		compteurs.vide:SetShown(#liste == 0)
+		compteurs.compte:SetText(#liste > 0 and tostring(#liste) or "")
+		compteurs.liste:Hauteur(math.max(1, #liste * HAUT_COMPTEUR))
+	end
 	local function MajCompteurs()
+		compteurs.puces:Choisir(volet)
+		if volet == 2 then MajRecords() return end
+		for _, l in ipairs(compteurs.records) do l:Hide() end
+		compteurs.vide:SetText("Aucun objet vert ou mieux pour l'instant.")
 		local liste = {}
 		for cle, n in pairs(ButinParMembre()) do liste[#liste + 1] = { cle = cle, n = n } end
 		table.sort(liste, function(a, b)
@@ -869,16 +1117,27 @@ local function CreerVue(zone)
 			return
 		end
 		local s = choisie
+		local c = Coffre()
 		droite.titre:SetText(NomInstance(s))
 		droite.compte:SetText(s.id == enCours and "en cours" or "")
 		local jour = date and date("%d/%m à %H:%M", s.d) or ""
 		local texte = ("Le %s · %s"):format(jour, Duree(s.f - s.d))
-		local record, quandRecord = MeilleurTemps(s.i)
-		if record and next(s.b or {}) and (s.f - s.d) <= record then
-			texte = texte .. " · |cfff1cf6bmeilleur temps de la guilde|r"
-		elseif record then
-			texte = texte .. ((" · record de la guilde : %s"):format(Duree(record)))
-			if quandRecord and date then texte = texte .. date(" (le %d/%m)", quandRecord) end
+		-- son temps jusqu'au boss final (aile par aile), et le record de la guilde
+		local temps = Temps(s)
+		local rec = c and c.rec or {}
+		for _, x in ipairs(temps) do
+			local r = rec[s.i .. ":" .. x.a]
+			texte = texte .. " · " .. (x.nom and (x.nom .. " : ") or "") .. "fini en " .. Duree(x.d)
+			if Bat({ i = s.i, b = x.b, d = x.d, t = s.d }, r) or r.t == s.d then
+				texte = texte .. " |cfff1cf6b(record de la guilde)|r"
+			else
+				texte = texte .. (" (record : %s)"):format(Duree(r.d))
+			end
+		end
+		if #temps == 0 then
+			if FINALS[s.i] and s.id ~= enCours then texte = texte .. " · boss final pas vaincu" end
+			local seul = FINALS[s.i] and #FINALS[s.i] == 1 and rec[s.i .. ":"]
+			if seul then texte = texte .. " · record de la guilde : " .. Duree(seul.d) end
 		end
 		droite.sous:SetText(texte)
 		local noms = {}
@@ -919,7 +1178,6 @@ local function CreerVue(zone)
 		for k = #butin + 1, #droite.objets do droite.objets[k]:Hide() end
 		droite.aucunButin:SetShown(#butin == 0)
 		droite.liste:Hauteur(math.max(1, #butin * HAUT_OBJET))
-		local c = Coffre()
 		if c then c.vu = Maintenant() end -- la page est sous les yeux : plus rien de nouveau à signaler
 	end
 	f.Ouvrir = function() f.Maj() end
@@ -957,9 +1215,11 @@ ns.DiagInstances = function(L)
 	local n = 0
 	if c then for _ in pairs(c.s) do n = n + 1 end end
 	local i, nom = InstanceActuelle()
-	L(("instances : %d sortie(s) gardée(s), %d nouveauté(s) ; ici %s, %d membre(s) de la guilde dans le groupe ;"
+	local records = 0
+	for _ in pairs(c and c.rec or {}) do records = records + 1 end
+	L(("instances : %d sortie(s) gardée(s), %d record(s), %d nouveauté(s) ; ici %s, %d membre(s) de la guilde dans le groupe ;"
 		.. " sortie en cours %s")
-		:format(n, ns.NouveautesInstances(), i and (tostring(nom or "?") .. " (" .. i .. ")")
+		:format(n, records, ns.NouveautesInstances(), i and (tostring(nom or "?") .. " (" .. i .. ")")
 			or "hors donjon et raid",
 			i and #MembresDuGroupe() or 0, tostring(enCours or "aucune")))
 end
@@ -991,6 +1251,11 @@ ev:SetScript("OnEvent", function(_, evenement, a1, a2, a3, a4, a5)
 			-- (la guilde n'est pas connue tout de suite) : une minute après, je demande ce que j'ai manqué
 			C_Timer.After(60, function()
 				rattrapage.Demander()
+				local c = Coffre()
+				if c then
+					ExaminerRecords()
+					Envoyer("P~" .. Base36(SommeRecords(c)))
+				end
 				pret = true
 			end)
 		end
@@ -1003,6 +1268,7 @@ ev:SetScript("OnUpdate", function(_, ecoule)
 	if tic < VERIF then return end
 	tic = 0
 	pcall(EcrireAuFil)
+	pcall(ExaminerRecords)
 	pcall(Verifier)
 end)
 

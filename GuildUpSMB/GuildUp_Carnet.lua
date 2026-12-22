@@ -319,6 +319,131 @@ local function IndicationType(objet)
 end
 
 --------------------------------------------------------------------------------
+-- Où trouver un objet, en quelques lignes (page Demandes)
+--------------------------------------------------------------------------------
+
+-- Un coffre, une caisse, pas un filon ni une plante : les données ne font pas la différence, seul le nom la dit
+local CONTENANTS = { "coffre", "caisse", "chest", "tonneau", "barrel", "crate", "malle", "footlocker", "cantine",
+	"locker", "cache", "baril", "strongbox", "cassette", "supplies" }
+local function EstContenant(nom)
+	nom = Simplifier(nom)
+	for _, mot in ipairs(CONTENANTS) do
+		if nom:find(mot, 1, true) then return true end
+	end
+	return false
+end
+local CORPS_MIN = 5 -- corps fouillés par la guilde avant de croire son taux
+
+-- Les meilleures pistes pour un objet, les plus sûres d'abord : marchand de ma faction, étoffe ou cuir (ce qu'il faut
+-- tuer ou dépecer), récolte (les zones qui en ont le plus), fabrication, monstres (taux mesuré par la guilde, sinon celui de la
+-- base ; les rares et les boss après les autres), quête. Les coffres
+-- (et la récolte d'une étoffe ou d'un cuir) ne sont donnés que s'il n'y a rien d'autre : on y trouve un peu de tout,
+-- personne ne va y chercher vingt étoffes de lin. Rend au plus « max » pistes
+-- { genre, nom, zone, taux (texte ou nil), Montrer = fonction qui l'affiche sur la carte, ou nil }, et le nombre
+-- total de pistes connues. Tout vient des données de l'addon : aucun message.
+ns.OuTrouver = function(objet, max)
+	objet = tonumber(objet)
+	if not objet then return {}, 0 end
+	local s = Sources().objets[objet]
+	local nomObjet = InfoObjet(objet) or "objet"
+	local pistes = {}
+	local function Carte(titre, zone, points, couleur)
+		local z = zone and Sources().zones[zone]
+		if not (z and z.carte and points and #points > 0 and ns.AfficherSurCarte) then return nil end
+		return function() ns.AfficherSurCarte(titre, { { carte = z.carte, points = points, couleur = couleur } }) end
+	end
+	local function Ajouter(genre, nom, zone, taux, Montrer)
+		pistes[#pistes + 1] = { genre = genre, nom = nom, zone = zone and NomZone(zone) or nil, taux = taux, Montrer = Montrer }
+	end
+
+	-- un seul marchand suffit : celui qu'on sait montrer sur la carte de préférence
+	local faction = UnitFactionGroup and UnitFactionGroup("player")
+	local autre = (faction == "Alliance" and "H") or (faction == "Horde" and "A") or nil
+	local marchand, montrer
+	for _, id in ipairs(s and s.marchands or {}) do
+		local p = Sources().pnj[id]
+		if p and p.faction ~= autre then
+			local m = Carte("Marchand : " .. p.nom, p.zone, p.points, { 1, 0.82, 0 })
+			if not marchand or (m and not montrer) then marchand, montrer = p, m end
+			if montrer then break end
+		end
+	end
+	if marchand then Ajouter("Marchand", marchand.nom, marchand.zone, nil, montrer) end
+
+	local classe, sous = ClasseObjet(objet)
+	local parType = ETOFFES[objet] or (classe == 7 and (sous == 5 or sous == 6))
+	if parType then Ajouter("Piste", IndicationType(objet)) end
+
+	-- une piste par zone, la plus fournie d'abord ; tout = true : les coffres aussi
+	local function Recolte(tout)
+		local zones, ordre = {}, {}
+		for _, id in ipairs(s and s.recolte or {}) do
+			local r = Sources().recolte[id]
+			if r and (tout or not EstContenant(r.nom)) then
+				for _, z in ipairs(r.zones) do
+					if not zones[z] then zones[z] = { z = z, nom = r.nom, points = {} }; ordre[#ordre + 1] = zones[z] end
+					for _, pt in ipairs(r.points[z] or {}) do table.insert(zones[z].points, pt) end
+				end
+			end
+		end
+		table.sort(ordre, function(a, b)
+			if #a.points ~= #b.points then return #a.points > #b.points end
+			return a.z < b.z
+		end)
+		for _, z in ipairs(ordre) do
+			Ajouter("Récolte", z.nom, z.z, nil, Carte("Récolte : " .. nomObjet, z.z, z.points, { 0.3, 1, 0.4 }))
+		end
+	end
+	if not parType then Recolte() end
+	local recettes = RecettesDe(objet)
+	if recettes and recettes[1] then Ajouter("Fabriqué", TexteRecette(recettes[1])) end
+
+	local monstres, vus = {}, {}
+	for _, x in ipairs(ns.SourcesWowdex and ns.SourcesWowdex(objet) or {}) do
+		if x.k >= CORPS_MIN then
+			vus[x.id] = true
+			monstres[#monstres + 1] = { id = x.id, nom = x.nom, taux = 100 * x.n / x.k }
+		end
+	end
+	for _, x in ipairs(ns.MonstresBase and ns.MonstresBase(objet) or {}) do
+		if not vus[x.id] then vus[x.id] = true; monstres[#monstres + 1] = x end
+	end
+	-- (ceux dont personne ne connaît le taux : seulement s'il n'y a pas mieux)
+	if #monstres == 0 then
+		for _, id in ipairs(s and s.butin or {}) do monstres[#monstres + 1] = { id = id } end
+	end
+	for _, m in ipairs(monstres) do
+		local p = m.taux and Sources().pnj[m.id]
+		m.rare = p and p.rang >= 2 or false
+	end
+	table.sort(monstres, function(a, b)
+		if a.rare ~= b.rare then return b.rare end
+		if (a.taux or 0) ~= (b.taux or 0) then return (a.taux or 0) > (b.taux or 0) end
+		return a.id < b.id
+	end)
+	for _, m in ipairs(monstres) do
+		local p = Sources().pnj[m.id]
+		local nom = p and p.nom or m.nom
+		if nom then
+			Ajouter("Butin", nom .. (p and TexteNiveaux(p) or ""), p and p.zone, m.taux and ns.TexteTaux and ns.TexteTaux(m.taux) or nil,
+				p and Carte("Butin : " .. nomObjet .. " — " .. nom, p.zone, p.points, { 0.2, 0.45, 1 }))
+		end
+	end
+
+	for _, q in ipairs(s and s.quetes or {}) do
+		if Sources().quetes[q] then Ajouter("Quête", Sources().quetes[q]) end
+	end
+	if #pistes == 0 then Recolte(true) end
+	local total = #pistes
+	if total == 0 then
+		local indication = IndicationType(objet)
+		if indication then Ajouter("Piste", indication); total = 1 end
+	end
+	for i = #pistes, (max or 4) + 1, -1 do pistes[i] = nil end
+	return pistes, total
+end
+
+--------------------------------------------------------------------------------
 -- Habillage : kit d'interface ns.UI (GuildUp_Style.lua), et ce qui manque au kit pour le carnet
 -- (barre d'avancement, croix, fenêtre à part, menus, cadres de section)
 --------------------------------------------------------------------------------
