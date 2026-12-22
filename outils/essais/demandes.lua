@@ -130,6 +130,61 @@ Etape("le relais renvoie aussi les demandes finies, pour celui qui revient", fun
 	assert(vus["recentXX"], "la trace gardée d'un ancien retrait n'est pas relayée")
 end)
 
+-- ce que l'essai a fait partir depuis « avant » : nombre de messages de chaque genre, et le dernier « S »
+local function Partis(avant)
+	local n, s = { D = 0, G = 0, S = 0 }, nil
+	for i = avant + 1, #envoyes do
+		assert(#envoyes[i] <= 255, "message trop long : " .. #envoyes[i])
+		local genre = envoyes[i]:sub(1, 1)
+		n[genre] = (n[genre] or 0) + 1
+		if genre == "S" then s = envoyes[i] end
+	end
+	return n, s
+end
+local empreinte -- celle de mes demandes, telle que le relais l'annonce
+
+Etape("à la connexion, rien ne repart quand tout le monde a déjà la même chose", function()
+	local avant = #envoyes
+	ecouteur("GuildUpDem", "Q~" .. ("0,"):rep(15) .. "0", "GUILD", ABSENT)
+	local n, s = Partis(avant)
+	assert(n.D == 0 and n.G >= 1 and n.S == 1, ("vide : %d D, %d G, %d S"):format(n.D, n.G, n.S))
+	empreinte = s:match("^S~Vieux%-Forever~(.+)$")
+	avant = #envoyes
+	ecouteur("GuildUpDem", "Q~" .. empreinte, "GUILD", ABSENT)
+	n = Partis(avant)
+	assert(n.D == 0 and n.G == 0 and n.S == 1, ("même empreinte : %d D, %d G"):format(n.D, n.G))
+end)
+
+Etape("cent demandes de plus : seules les différentes partent, groupées", function()
+	for i = 1, 100 do Recevoir("m" .. i, maintenant - 5000 - i, "O", nil, AUTEUR) end
+	local avant = #envoyes
+	ecouteur("GuildUpDem", "Q~" .. empreinte, "GUILD", ABSENT)
+	local n, s = Partis(avant)
+	print("      " .. n.G .. " messages pour 100 demandes")
+	assert(n.G > 20 and n.G < 50, "messages groupés : " .. n.G)
+	-- il lui en manque une seule : un paquet sur seize
+	local complete = s:match("~(%w+,.+)$")
+	rangees[AUTEUR .. ":m7"] = nil
+	avant = #envoyes
+	ecouteur("GuildUpDem", "Q~" .. complete, "GUILD", ABSENT)
+	n = Partis(avant)
+	assert(n.G >= 1 and n.G <= 6, "une demande de différence renvoie " .. n.G .. " messages")
+	-- et une demande groupée est bien apprise
+	ecouteur("GuildUpDem", ("G~m7~%d~%s~R~%s~5~~O;m8~%d~%s~R~%s~5~~X"):format(maintenant - 5007, AUTEUR, ns.Base36(ETOFFE),
+		maintenant - 100, AUTEUR, ns.Base36(ETOFFE)), "GUILD", PRENEUR)
+	assert(Etat("m7") == "O" and Etat("m8") == "X", "le message groupé n'est pas lu")
+end)
+
+Etape("le relais n'a pas tout : le demandeur complète, même la demande d'un autre", function()
+	local avant = #envoyes
+	ecouteur("GuildUpDem", "S~Miko-Forever~" .. empreinte, "GUILD", PRENEUR)
+	assert(Partis(avant).D >= 100, "je n'envoie pas ce qui lui manque")
+	avant = #envoyes
+	ecouteur("GuildUpDem", "S~Quelquun-Forever~" .. empreinte, "GUILD", PRENEUR)
+	assert(#envoyes == avant, "je réponds à la place d'un autre")
+	for i = 1, 100 do rangees[AUTEUR .. ":m" .. i] = nil end
+end)
+
 -- mes sacs, pilotés par l'essai : { [objet] = nombre } ; et ma banque, lue quand elle est ouverte
 local mesSacs, maBanque = {}, {}
 local function Cases(sac) return sac == 0 and mesSacs or sac == -1 and maBanque or {} end
@@ -158,6 +213,24 @@ Etape("un objet demandé arrive dans mes sacs : une bulle, puis une autre quand 
 	b = Sacs(ETOFFE, 5)
 	assert(b and b.texte:find("tu as tout"), "pas de bulle quand la quantité y est")
 	assert(not Sacs(ETOFFE, 9), "une bulle de trop")
+end)
+
+Etape("médaillon : compté une fois, recompté seulement quand quelque chose change", function()
+	local lectures, vrai = 0, ns.JeSaisFabriquer
+	ns.JeSaisFabriquer = function() lectures = lectures + 1; return true end
+	Recevoir("c1", maintenant - 95, "O", nil, AUTEUR)
+	Recevoir("b1", maintenant - 94, "X", nil, AUTEUR)
+	lectures = 0
+	local n = ns.NombreDemandesAider()
+	Sacs(ETOFFE, nil)
+	n = ns.NombreDemandesAider()
+	local apres = lectures
+	assert(n >= 1 and apres > 0, "rien de compté")
+	for _ = 1, 50 do assert(ns.NombreDemandesAider() == n) end
+	assert(lectures == apres, "recompté sans raison : " .. lectures - apres)
+	Recevoir("c1", maintenant - 90, "X", nil, AUTEUR)
+	assert(ns.NombreDemandesAider() == n - 1, "le retrait d'une demande ne se voit pas")
+	ns.JeSaisFabriquer = vrai
 end)
 
 Etape("ni la banque, ni une demande prise par un autre, ne font de bulle ; la mienne, quand j'ai tout", function()

@@ -100,6 +100,7 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
   `ns.SacsDeBanque`, `ns.Jai`). `ns.OuvrirDemandes(objet, genre, qte)` ouvre la page, formulaire rempli.
 - `GuildUp_Reperes.lua` : repères des membres de la même carte à l'écran (HUD : au-dessus de la tête, en haut, ou au bord), calculés à partir des
   positions de `GuildUp_Carte.lua` (`ns.PositionsMembres`, `ns.MaPosition`, portrait dans le message `P`) ; pas de préfixe propre.
+  La position suit chaque image, les textes cinq fois par seconde (`PERIODE_TEXTES`). Essai : `outils/essais/reperes.lua`.
 - `GuildUp_Cena.lua` : « Et son nom est… », musique et fête à l'écran (portrait, nom arc-en-ciel, compteur de niveau,
   confettis, feux d'artifice, bords dorés ; 4 s après le boum) à chaque montée de niveau d'un membre ; version calme
   chez le joueur en combat (musique, portrait, nom et niveau en petit en haut, sans effets plein écran)
@@ -183,12 +184,18 @@ client 1.60.1, style Vanilla). Tout le code est dans `GuildUpSMB/`. Voir `README
 - `ns.OuTrouver(objet, max)` (`GuildUp_Carnet.lua`, 7.21.0) : les meilleures pistes pour un objet, tirées de
   `GuildUp_Sources.lua`, des taux de la guilde et de `ns.MonstresBase` (`GuildUp_Butin.lua`). Les coffres sont écartés sur
   leur nom (`CONTENANTS`) : sans ça l'étoffe de lin se « récolte ».
+- `GuildUp_Manquantes.lua` (7.23.0) : `ns.RecettesManquantes(métier, connues)`, les recettes que personne ne connaît (puce
+  « Manquantes » du Registre), **sans aucun message réseau**. Aucune donnée ne relie une recette à son plan : il est retrouvé
+  par son nom. Une recette à plan sans plan trouvé est comptée, pas listée (le client contient des recettes d'autres
+  versions du jeu). Le niveau est une estimation. `ns.OuTrouver` est coûteux : au survol et au clic seulement.
 - Un fichier par fonctionnalité, chacun avec **son préfixe de message d'addon** sur le canal `GUILD` :
   `GuildUpPos` (carte), `GuildUpQst` (quêtes), `GuildUpMet` (métiers), `GuildUpDem` (demandes,
   `GuildUp_Demandes.lua` : une demande entière par message, la date la plus récente gagne, sauf qu'une
   demande honorée (`H`) ou retirée (`X`) est définitive — plus rien ne la rouvre, quelle que soit la date,
   et la trace est gardée aussi longtemps qu'une demande en cours, sinon un membre absent au moment du
-  retrait la ressuscitait en la prenant), `GuildUpId` (identité),
+  retrait la ressuscitait en la prenant ; à la connexion, 7.22.1, on compare des empreintes : `Q~`, `G~`, `S~`, et
+  seules les demandes différentes partent. **Changer `Coder` ou `PAQUETS` change les empreintes** : deux versions se
+  renverraient alors tout), `GuildUpId` (identité),
   `GuildUpAnn` (annonces), `GuildUpAid` (aide), `GuildUpVer` (version), `GuildUpGU` (emote du cri de guilde),
   `GuildUpTir` (tirage au sort, `/smb roll`), `GuildUpSdg` (sondage, `/smb sondage`, `GuildUp_Sondage.lua`),
   `GuildUpBzk` (Bizkit, jeu de dés, `/smb bizkit`, `GuildUp_Bizkit.lua` : places autour d'une table, deux `/roll` 1-6 lus par

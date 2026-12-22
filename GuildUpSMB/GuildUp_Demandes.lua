@@ -15,9 +15,15 @@
 --        si le message qui l'ouvre porte une date plus récente. Sans cette règle, un membre absent au moment
 --        du retrait gardait la demande ouverte dans ses données, la prenait (« Je m'en occupe ») avec une date
 --        du jour, et la ressuscitait pour toute la guilde (corrigé en 7.10.3).
---   "Q"   « renvoyez-moi les demandes » (à la connexion) : le seul relais (ns.EstLeRelais) renvoie toutes les
---         demandes en cours, en fond, puis les honorées et les retirées pour que celui qui revient apprenne
---         ce qu'il a manqué ; chacun renvoie aussi les siennes.
+--   "Q~e1,e2,…"   à la connexion : l'empreinte de ce que je connais (7.22.1), en PAQUETS paquets, chacun couvrant une
+--         partie des demandes, finies comprises. Le seul relais (ns.EstLeRelais) compare aux siennes et ne renvoie que
+--         les paquets différents : rien du tout, le plus souvent. Avant, tout repartait à chaque connexion, jusqu'à
+--         150 messages. « Q » sans empreinte (versions plus anciennes) : le relais renvoie tout, comme avant.
+--   "G~demande;demande;…"   plusieurs demandes en un message (chacune comme dans « D », sans son « D~ ») : la réponse du
+--         relais à un « Q » avec empreinte. Les versions d'avant la 7.22.1 l'ignorent.
+--   "S~demandeur~e1,e2,…"   fin de la réponse : l'empreinte du relais. Le demandeur compare à son tour, et envoie en
+--         « D » ce que le relais n'a pas (mes demandes publiées pendant que j'étais seul, un retrait qu'il a manqué).
+--         Sans « S » au bout d'une minute (personne en 7.22.1), il envoie ses propres demandes en cours, comme avant.
 -- Tout est oublié après 30 jours sans changement, les demandes honorées et retirées comprises : leur trace est
 -- ce qui empêche une vieille copie de les rouvrir, elle doit donc vivre au moins aussi longtemps qu'elles.
 -- Bulles (catégorie « demandes ») : nouvelle demande que je peux honorer (j'ai l'objet dans mes sacs ou ma
@@ -53,6 +59,9 @@ local OUBLI = 30 * 86400             -- demande en cours sans changement
 local OUBLI_FINIE = OUBLI            -- demande honorée ou retirée
 local RECENTE = 600                  -- une demande relayée plus vieille que ça ne fait pas de bulle
 local MAX_RELAIS = 150
+local PAQUETS = 16                   -- empreintes par message « Q » (le même nombre chez tout le monde)
+local COMPARER = OUBLI - 86400       -- au-delà, une demande va être oubliée d'un jour à l'autre, par chacun à son heure
+local ATTENTE_RELAIS = 60            -- secondes sans réponse d'un relais récent avant d'envoyer mes demandes
 local RANG = { O = 1, P = 2, H = 3, X = 4 }
 local TERMINAL = { H = true, X = true } -- une demande honorée ou retirée ne repart pas en arrière
 local GENRES = { R = "Ressource", A = "Artisanat" }
@@ -113,6 +122,7 @@ local function Envoyer(msg, fond)
 	if ns.EnvoyerAddon then ns.EnvoyerAddon(PREFIXE, msg, "GUILD", nil, fond and { fond = true } or nil) end
 end
 
+local aiderConnu -- nombre de demandes que je peux honorer, gardé (nil : à recompter ; voir NombreDemandesAider)
 local Rafraichir -- (page, accueil, médaillon : plus bas)
 
 --------------------------------------------------------------------------------
@@ -161,6 +171,7 @@ ns.SacsDeBanque = function()
 end
 
 local function LireSacs()
+	aiderConnu = nil
 	wipe(sacs)
 	for sac = 0, tonumber(NUM_BAG_SLOTS) or 4 do LireSac(sac, sacs) end
 end
@@ -168,6 +179,7 @@ local function LireBanque()
 	local t = {}
 	for _, sac in ipairs(ns.SacsDeBanque()) do LireSac(sac, t) end
 	local b = Banque()
+	aiderConnu = nil
 	wipe(b)
 	for objet, n in pairs(t) do b[objet] = n end
 end
@@ -265,6 +277,7 @@ local function Enregistrer(d)
 		end
 	end
 	g[k] = d
+	aiderConnu = nil
 	return a or true
 end
 
@@ -360,33 +373,105 @@ local function Signaler(d, a)
 	end
 end
 
--- Relais : à la connexion d'un membre, un seul membre lui renvoie les demandes (en fond). Les demandes en
--- cours d'abord, puis les honorées et les retirées : sans elles, celui qui revient ne saurait jamais qu'une
--- demande a été retirée pendant son absence, et il la verrait encore ouverte.
-local function Relayer(pour)
+-- L'empreinte de ce que je connais : { e1, …, ePAQUETS }, et les demandes de chaque paquet. Une demande va toujours dans
+-- le même paquet (d'après son auteur et son id) ; l'empreinte d'un paquet est une somme, donc sans ordre.
+local function Hacher(texte)
+	local n = 0
+	for i = 1, #texte do n = (n * 31 + texte:byte(i)) % 1000003 end
+	return (n * n + 7) % 1000003
+end
+local function Paquets()
+	local sommes, paquets = {}, {}
+	for i = 1, PAQUETS do sommes[i], paquets[i] = 0, {} end
+	local limite = Maintenant() - COMPARER
+	for k, d in pairs(Guilde() or {}) do
+		if d.maj > limite and DansLaGuilde(d.auteur) then
+			local i = Hacher(k) % PAQUETS + 1
+			sommes[i] = (sommes[i] + Hacher(Coder(d))) % 1000003
+			paquets[i][#paquets[i] + 1] = d
+		end
+	end
+	return sommes, paquets
+end
+local function CoderEmpreinte()
+	local sommes = Paquets()
+	for i, s in ipairs(sommes) do sommes[i] = B36(s) end
+	return table.concat(sommes, ",")
+end
+-- les demandes des paquets où « empreinte » diffère de la mienne ; nil si elle est illisible
+local function Differentes(empreinte)
+	local sommes, paquets = Paquets()
+	local liste, i = {}, 0
+	for mot in empreinte:gmatch("%w+") do
+		i = i + 1
+		if i <= PAQUETS and tonumber(mot, 36) ~= sommes[i] then
+			for _, d in ipairs(paquets[i]) do liste[#liste + 1] = d end
+		end
+	end
+	if i ~= PAQUETS then return nil end
+	return liste
+end
+
+-- en cours d'abord, puis honorées et retirées ; les plus récentes d'abord
+local function Ranger(liste)
+	table.sort(liste, function(a, b)
+		local ca, cb = EnCours(a), EnCours(b)
+		if ca ~= cb then return ca end
+		if a.maj ~= b.maj then return a.maj > b.maj end
+		return Cle(a.auteur, a.id) < Cle(b.auteur, b.id)
+	end)
+	return liste
+end
+
+-- Relais : à la connexion d'un membre, un seul membre lui renvoie (en fond) ce qui lui manque. Les demandes
+-- honorées et retirées comptent aussi : sans elles, celui qui revient ne saurait jamais qu'une demande a été
+-- retirée pendant son absence, et il la verrait encore ouverte.
+local function Relayer(pour, empreinte)
 	C_Timer.After(3 + math.random() * 7, function()
 		if ns.EstLeRelais and not ns.EstLeRelais(pour) then return end
-		local cours, finies = {}, {}
-		for _, d in pairs(Guilde() or {}) do
-			if DansLaGuilde(d.auteur) then
-				local ou = EnCours(d) and cours or finies
-				ou[#ou + 1] = d
+		local liste = Differentes(empreinte)
+		if liste then
+			Ranger(liste)
+			local msg = "G~"
+			for i = 1, math.min(#liste, MAX_RELAIS) do
+				local mot = Coder(liste[i]):sub(3)
+				if #msg + #mot + 1 > 240 and #msg > 2 then Envoyer(msg, true); msg = "G~" end
+				msg = msg .. (#msg > 2 and ";" or "") .. mot
 			end
+			if #msg > 2 then Envoyer(msg, true) end
+			Envoyer("S~" .. pour .. "~" .. CoderEmpreinte(), true)
+			return
 		end
-		local function Recente(a, b) return a.maj > b.maj end
-		table.sort(cours, Recente)
-		table.sort(finies, Recente)
-		for _, d in ipairs(finies) do cours[#cours + 1] = d end
-		for i = 1, math.min(#cours, MAX_RELAIS) do Envoyer(Coder(cours[i]), true) end
+		-- une version d'avant la 7.22.1 : tout, une demande par message
+		liste = {}
+		for _, d in pairs(Guilde() or {}) do
+			if DansLaGuilde(d.auteur) then liste[#liste + 1] = d end
+		end
+		Ranger(liste)
+		for i = 1, math.min(#liste, MAX_RELAIS) do Envoyer(Coder(liste[i]), true) end
 	end)
 end
 
--- mes demandes en cours, à la connexion (personne d'autre ne les a peut-être)
+-- mes demandes en cours, si aucun relais récent n'a répondu (personne d'autre ne les a peut-être)
+local relaisEntendu = false
 local function EnvoyerLesMiennes()
+	if relaisEntendu then return end
 	local moi = MaCle()
 	for _, d in pairs(Guilde() or {}) do
 		if d.auteur == moi and EnCours(d) then Envoyer(Coder(d), true) end
 	end
+end
+
+-- une demande reçue, seule (« D ») ou dans un groupe (« G »)
+local function Apprendre(reste)
+	local d = Decoder(reste)
+	if not d then return end
+	local a = Enregistrer(d)
+	if not a then return end
+	Precharger(d.objet)
+	if d.etat == "H" and not (type(a) == "table" and a.etat == "H") then NoterHonoree(d) end
+	Signaler(d, a)
+	Rafraichir()
 end
 
 local function Recevoir(prefixe, msg, canal, expediteur)
@@ -395,16 +480,19 @@ local function Recevoir(prefixe, msg, canal, expediteur)
 	if cle == MaCle() then return end
 	local genre, reste = msg:match("^(%a)~?(.*)$")
 	if genre == "Q" then
-		if pret then Relayer(cle) end
+		if pret then Relayer(cle, reste or "") end
 	elseif genre == "D" then
-		local d = Decoder(reste or "")
-		if not d then return end
-		local a = Enregistrer(d)
-		if not a then return end
-		Precharger(d.objet)
-		if d.etat == "H" and not (type(a) == "table" and a.etat == "H") then NoterHonoree(d) end
-		Signaler(d, a)
-		Rafraichir()
+		Apprendre(reste or "")
+	elseif genre == "G" then
+		for mot in (reste or ""):gmatch("[^;]+") do Apprendre(mot) end
+	elseif genre == "S" then
+		local pour, empreinte = (reste or ""):match("^([^~]+)~(.+)$")
+		if pour ~= MaCle() then return end
+		local liste = Differentes(empreinte)
+		if not liste then return end
+		relaisEntendu = true
+		Ranger(liste)
+		for i = 1, math.min(#liste, MAX_RELAIS) do Envoyer(Coder(liste[i]), true) end
 	end
 end
 
@@ -466,10 +554,18 @@ ns.MesDemandesAccueil = function()
 	end
 	return res
 end
--- pastille du menu et du médaillon : demandes que je peux honorer
+-- Pastille du menu et du médaillon : demandes que je peux honorer. Le médaillon le demande à chaque changement de
+-- cible et toutes les cinq secondes : le nombre est gardé tant que ni les demandes, ni mes sacs, ni ma banque ne
+-- changent (aiderConnu remis à nil), et recompté de toute façon au bout de AIDER_MAX (recettes apprises, départs).
+local AIDER_MAX = 30
+local aiderA = 0
 ns.NombreDemandesAider = function()
-	local n = 0
-	for _, x in ipairs(DemandesGuilde()) do if x.aide then n = n + 1 end end
+	if aiderConnu and GetTime() - aiderA < AIDER_MAX then return aiderConnu end
+	local n, moi = 0, MaCle()
+	for _, d in pairs(Guilde() or {}) do
+		if d.etat == "O" and d.auteur ~= moi and (Jai(d.objet) or SaisFabriquer(d.objet)) and DansLaGuilde(d.auteur) then n = n + 1 end
+	end
+	aiderConnu, aiderA = n, GetTime()
 	return n
 end
 ns.PrendreDemande, ns.HonorerDemande, ns.RetirerDemande = Prendre, Honorer, Retirer
@@ -1218,8 +1314,8 @@ ev:SetScript("OnEvent", function(_, event, a1)
 			NoterTotaux()
 			pret = true
 			pcall(Migrer)
-			Envoyer("Q")
-			C_Timer.After(2, EnvoyerLesMiennes)
+			Envoyer("Q~" .. CoderEmpreinte())
+			C_Timer.After(ATTENTE_RELAIS, EnvoyerLesMiennes)
 		end)
 	end
 end)

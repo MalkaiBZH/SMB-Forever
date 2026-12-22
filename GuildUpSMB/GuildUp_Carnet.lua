@@ -121,6 +121,15 @@ local function Recettes()
 	return recettes
 end
 local function RecettesDe(objet) Recettes(); return parObjet[objet] end
+-- toutes les recettes d'un métier, dans l'ordre de leur numéro (GuildUp_Manquantes.lua)
+ns.RecettesDuMetier = function(metier)
+	local l = {}
+	for _, r in pairs(Recettes()) do
+		if r.metier == metier then l[#l + 1] = r end
+	end
+	table.sort(l, function(a, b) return a.sort < b.sort end)
+	return l
+end
 -- Recette à suivre pour fabriquer un objet dans un calcul automatique (projets de guilde) :
 -- aucune pour un objet en boucle de transmutation ; sinon la première qui n'utilise pas l'objet lui-même
 local function RecetteADevelopper(objet)

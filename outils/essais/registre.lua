@@ -214,6 +214,62 @@ Etape("puces des recettes et recherche dans le métier", function()
 	page.rechercheMetier.SurTexte("")
 end)
 
+Etape("recettes manquantes : où les apprendre, qui a le niveau", function()
+	-- (les vraies données, comme en jeu)
+	UnitFactionGroup = function() return "Horde" end
+	for _, f in ipairs({ "Objets", "Demandes", "Sources", "Taux", "Butin", "Craft", "Carnet", "Manquantes" }) do Charger("GuildUp_" .. f .. ".lua") end
+	ns.ArtisanatVisible = function() return true end -- (la page Artisanat n'est pas ouverte dans l'essai)
+	page.Maj()
+	Clic(Panneau("FO").tete)
+	local connues = { i2862 = true, i2863 = true, i3239 = true }
+	Clic(page.puces.boutons[4])
+	assert(page.dTitre.__texte:find("personne ne connaît"), page.dTitre.__texte)
+	print("      " .. page.dSous.__texte)
+	assert(#page.listeRecettes > 100, "trop peu de recettes : " .. #page.listeRecettes)
+	local plan, avant
+	for _, x in ipairs(page.listeRecettes) do
+		assert(not connues[x.code], x.code .. " est connue de Tarkh")
+		assert(#x.qui == 1 and x.qui[1].f.cle == "Tarkh-Forever", "Tarkh (300) a le niveau pour tout : " .. x.code)
+		assert(not avant or avant <= x.manquante.seuil, "pas rangées par niveau")
+		avant = x.manquante.seuil
+		if x.code == "i7921" then plan = x end
+	end
+	assert(plan and plan.manquante.plan == 7975, "le plan des Jambières lourdes en mithril")
+	-- survol et clics de chaque ligne dessinée
+	local montre, fiche
+	ns.AfficherSurCarte = function(t) montre = t end
+	ns.OuvrirFiche = function(o) fiche = o end
+	page.rechercheMetier.SurTexte("Objet 7921")
+	local l = page.lignesRecettes[1]
+	assert(l.x and l.x.code == "i7921" and l.texte.__texte:find("plan · niv. 205"), "ligne : " .. tostring(l.texte.__texte))
+	local dit = {}
+	local Vrai = GameTooltip.AddLine
+	GameTooltip.AddLine = function(_, t) dit[#dit + 1] = t end
+	l.__scripts.OnEnter(l)
+	GameTooltip.AddLine = Vrai
+	dit = table.concat(dit, "\n")
+	assert(dit:find("Personne dans la guilde") and dit:find("Butin"), "l'infobulle ne dit pas où : " .. dit)
+	Clic(l, "RightButton")
+	assert(fiche == 7975, "clic droit : le plan")
+	Clic(l, "LeftButton")
+	assert(montre, "clic : la carte")
+	page.rechercheMetier.SurTexte("")
+	-- l'Enchantement de Lune (120) : elle seule, et ce qui dépasse son niveau vient après
+	Clic(page.bande.EN) -- (changer de métier revient à « Toutes »)
+	Clic(page.puces.boutons[4])
+	local vuSans = false
+	for _, x in ipairs(page.listeRecettes) do
+		if #x.qui == 0 then vuSans = true else assert(not vuSans and x.manquante.seuil <= 120, "ordre ou niveau") end
+	end
+	assert(vuSans, "tout semble à sa portée")
+	assert(page.dSous.__texte:find("partagé"), "on ne dit pas qu'elle n'a pas partagé ses recettes")
+	Clic(page.bande.HE) -- (récolte : pas de recettes, donc pas de manquantes)
+	Clic(page.puces.boutons[4])
+	assert(#page.listeRecettes == 0)
+	Clic(page.puces.boutons[1])
+	Clic(page.retour)
+end)
+
 Etape("bande des métiers : chaque métier s'ouvre, récolte comprise", function()
 	local n = 0
 	for code, bt in pairs(page.bande) do

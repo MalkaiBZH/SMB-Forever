@@ -6,7 +6,8 @@
 -- Interface : onglet « Registre » de la page Artisanat de la fenêtre GuildUpSMB (kit ns.UI ; la page et
 -- ses onglets sont dans GuildUp_Carnet.lua), vu par métier depuis la 7.7.0 : un panneau par métier avec ses
 -- meilleurs artisans ; clic sur un panneau : le classement complet et les recettes que la guilde connaît
--- dans ce métier, avec qui sait les faire. Clic sur une recette qu'un autre membre connaît : la page
+-- dans ce métier, avec qui sait les faire, ou celles que personne ne connaît (puce « Manquantes », 7.23.0 : où les
+-- apprendre et qui a le niveau ; GuildUp_Manquantes.lua). Clic sur une recette qu'un autre membre connaît : la page
 -- Demandes, formulaire rempli (demande d'artisanat, GuildUp_Demandes.lua).
 -- Lit aussi la liste de guilde (en ligne, zone, rang, note…) : ns.RosterGuilde() et ns.FicheMetiers(cle)
 -- servent la page Guilde (GuildUp_Membres.lua).
@@ -783,7 +784,7 @@ local VERT, TOI = "|cff6fd08c", " |cff9c937f(toi)|r"
 
 local fen                -- le cadre de l'onglet (créé à la première ouverture)
 -- ce que montre l'onglet : metier = code du métier ouvert (nil : vue d'ensemble), membre = artisan dont
--- on ne voit que les recettes, puce = 1 toutes, 2 spéciales (apprises avec un plan), 3 un seul artisan,
+-- on ne voit que les recettes, puce = 1 toutes, 2 spéciales (apprises avec un plan), 3 un seul artisan, 4 manquantes,
 -- enLigne = cacher les hors-ligne des panneaux, texte = recherche telle qu'elle est écrite
 local reg = { puce = 1, enLigne = false, texte = "" }
 local recherche = ""     -- texte cherché (simplifié)
@@ -1276,6 +1277,39 @@ local function ActionRecette(x)
 	return nil
 end
 
+-- Où apprendre une recette manquante, dans son infobulle ; rend la piste à montrer sur la carte, s'il y en a une
+local function InfobulleManquante(x)
+	GameTooltip:AddLine("Personne dans la guilde ne la connaît", 1, 0.82, 0)
+	GameTooltip:AddLine(("Niveau de métier : %d environ"):format(x.manquante.seuil), 1, 1, 1)
+	local montrer
+	if x.manquante.plan then
+		local nom, lien = InfoObjet(x.manquante.plan)
+		GameTooltip:AddLine("Avec un plan : " .. (lien or nom or "…"), 1, 1, 1)
+		local pistes, total = {}, 0
+		if ns.OuTrouver then pistes, total = ns.OuTrouver(x.manquante.plan, 4) end
+		for _, p in ipairs(pistes) do
+			GameTooltip:AddLine(("  %s : %s%s%s"):format(p.genre, p.nom, p.zone and (" · " .. p.zone) or "",
+				p.taux and (" · " .. VERT .. p.taux .. "|r") or ""), 0.85, 0.8, 0.7)
+			montrer = montrer or p.Montrer
+		end
+		if total > #pistes then GameTooltip:AddLine(("  et %d autres"):format(total - #pistes), 0.6, 0.6, 0.6) end
+	else
+		GameTooltip:AddLine("Auprès d'un entraîneur", 1, 1, 1)
+	end
+	if #x.qui == 0 then
+		GameTooltip:AddLine("Personne n'a encore le niveau.", 0.6, 0.6, 0.6)
+	else
+		GameTooltip:AddLine(#x.qui > 1 and "Ont le niveau pour l'apprendre :" or "A le niveau pour l'apprendre :", 1, 0.82, 0)
+		for i = 1, math.min(#x.qui, 8) do
+			local a = x.qui[i]
+			local r, g, b = CouleurClasse(a.f.e.classe)
+			GameTooltip:AddDoubleLine(NomJoueur(a.f.e.nom or a.f.cle) .. (a.f.moi and " (toi)" or ""), tostring(a.n), r, g, b, 0.6, 0.6, 0.6)
+		end
+	end
+	if montrer then GameTooltip:AddLine("Clic : voir sur la carte", 0.3, 1, 0.3) end
+	if x.manquante.plan and ns.OuvrirFiche then GameTooltip:AddLine("Clic droit : le plan dans l'encyclopédie", 0.6, 0.6, 0.6) end
+end
+
 -- ligne d'une recette : icône, nom (couleur de qualité), puis à droite ceux qui savent la faire
 local function CreerRecette(parent)
 	local l = CreateFrame("Button", nil, parent)
@@ -1313,6 +1347,12 @@ local function CreerRecette(parent)
 			GameTooltip:SetText(self.texte:GetText() or "?")
 		end
 		GameTooltip:AddLine(" ")
+		if x.manquante then
+			InfobulleManquante(x)
+			GameTooltip:AddLine("Maj-clic : lien dans la discussion", 0.6, 0.6, 0.6)
+			GameTooltip:Show()
+			return
+		end
 		GameTooltip:AddLine(#x.qui > 1 and (#x.qui .. " artisans savent la faire :") or "Un seul artisan sait la faire :", 1, 0.82, 0)
 		for i = 1, math.min(#x.qui, 8) do
 			local a = x.qui[i]
@@ -1331,11 +1371,22 @@ local function CreerRecette(parent)
 		GameTooltip:Show()
 	end)
 	l:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	l:SetScript("OnClick", function(self)
+	pcall(l.RegisterForClicks, l, "LeftButtonUp", "RightButtonUp")
+	l:SetScript("OnClick", function(self, souris)
 		local x = self.x
 		if not x then return end
+		if souris == "RightButton" then
+			if x.manquante and x.manquante.plan and ns.OuvrirFiche then ns.OuvrirFiche(x.manquante.plan) end
+			return
+		end
 		if self.lien and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
 			ChatEdit_InsertLink(self.lien)
+			return
+		end
+		if x.manquante then
+			for _, p in ipairs(x.manquante.plan and ns.OuTrouver and (ns.OuTrouver(x.manquante.plan, 4)) or {}) do
+				if p.Montrer then p.Montrer(); return end
+			end
 			return
 		end
 		local action, cible = ActionRecette(x)
@@ -1349,7 +1400,11 @@ local function RemplirRecette(l, x)
 	l.x, l.lien, l.hyper = x, lien, hyper
 	l.icone:SetTexture(icone or ICONE_INCONNUE)
 	local plan = ns.RecetteDePlan and ns.RecetteDePlan(reg.metier, x.code)
-	l.texte:SetText((nom or "|cff9c937fchargement…|r") .. (plan and "  |cff9c937f· plan|r" or ""))
+	local suite = plan and "  |cff9c937f· plan|r" or ""
+	if x.manquante then
+		suite = ("  |cff9c937f· %s · niv. %d|r"):format(x.manquante.plan and "plan" or "entraîneur", x.manquante.seuil)
+	end
+	l.texte:SetText((nom or "|cff9c937fchargement…|r") .. suite)
 	local qc = qualite and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[qualite]
 	if qc and nom then l.texte:SetTextColor(qc.r, qc.g, qc.b) else l.texte:SetTextColor(unpack(C.texte)) end
 	-- ceux qui savent la faire : en ligne d'abord, puis dans l'ordre du classement
@@ -1424,6 +1479,40 @@ local function RecettesAffichees(code, classement)
 	return liste, #toutes, base
 end
 
+-- Recettes que personne ne connaît (puce « Manquantes ») : même forme que RecettesAffichees, « qui » étant ici ceux qui
+-- ont le niveau pour l'apprendre. D'abord celles que quelqu'un peut apprendre, puis par niveau. Rend aussi leur
+-- nombre avant la recherche, et celui des recettes sans source connue.
+local function RecettesAbsentes(code, classement)
+	local connues = {}
+	for _, a in ipairs(classement) do
+		for _, c in ipairs(type(a.p.r) == "table" and a.p.r or {}) do connues[c] = true end
+	end
+	local toutes, sansSource = ns.RecettesManquantes(code, connues)
+	local liste, base = {}, 0
+	for _, m in ipairs(toutes) do
+		local x = { code = m.code, manquante = m, qui = {} }
+		local garde = reg.membre == nil
+		for _, a in ipairs(classement) do
+			if a.n >= m.seuil then
+				x.qui[#x.qui + 1] = a
+				garde = garde or a.f.cle == reg.membre
+			end
+		end
+		if garde then base = base + 1 end
+		x.simple = garde and NomRecetteSimplifie(x.code) or nil
+		if garde and recherche ~= "" then garde = x.simple ~= nil and x.simple:find(recherche, 1, true) ~= nil end
+		if garde then liste[#liste + 1] = x end
+	end
+	table.sort(liste, function(a, b)
+		if (#a.qui > 0) ~= (#b.qui > 0) then return #a.qui > 0 end
+		if a.manquante.seuil ~= b.manquante.seuil then return a.manquante.seuil < b.manquante.seuil end
+		local na, nb = a.simple or "~", b.simple or "~"
+		if na ~= nb then return na < nb end
+		return a.code < b.code
+	end)
+	return liste, base, sansSource
+end
+
 -- Dessine les recettes visibles (selon le défilement)
 local function DessinerRecettes()
 	if not fen then return end
@@ -1496,19 +1585,40 @@ local function MajMetier(par, plafond)
 	fen.gVide:SetShown(#classement == 0)
 
 	-- à droite : les recettes de la guilde, ou celles de l'artisan choisi
-	local liste, total, base = RecettesAffichees(m.code, classement)
+	local manquantes = reg.puce == 4 and ns.RecettesManquantes ~= nil and not m.recolte
+	local liste, total, base, sansSource
+	if manquantes then
+		liste, base, sansSource = RecettesAbsentes(m.code, classement)
+		total = base
+	else
+		liste, total, base = RecettesAffichees(m.code, classement)
+	end
 	fen.listeRecettes = liste
 	fen.recettes:Hauteur(#liste * HAUTEUR_RECETTE)
 	DessinerRecettes()
 	fen.puces:Choisir(reg.puce)
-	fen.puces:SetShown(total > 0)
+	fen.puces:SetShown(total > 0 or not m.recolte)
 	if choisi then
 		local e = choisi.f.e
 		fen.dTitre:SetText("Recettes de " .. (ns.CouleurClasseTexte and ns.CouleurClasseTexte(e.classe) or "")
 			.. NomJoueur(e.nom or choisi.f.cle) .. "|r")
-		fen.dSous:SetText(base .. (base > 1 and " recettes" or " recette") .. " dans ce métier")
+		if manquantes then
+			fen.dSous:SetText(("%d qu'il a le niveau pour apprendre, et que personne ne connaît"):format(base))
+		else
+			fen.dSous:SetText(base .. (base > 1 and " recettes" or " recette") .. " dans ce métier")
+		end
 		fen.mp.cle, fen.mp.e = choisi.f.cle, e
 		fen.mp:Activer(choisi.f.enLigne and not choisi.f.moi)
+	elseif manquantes then
+		-- (un artisan qui n'a pas partagé ses recettes en connaît peut-être : on le dit)
+		local muets = 0
+		for _, a in ipairs(classement) do
+			if type(a.p.r) ~= "table" or #a.p.r == 0 or #a.p.r < (tonumber(a.p.nr) or 0) then muets = muets + 1 end
+		end
+		fen.dTitre:SetText("Recettes que personne ne connaît")
+		fen.dSous:SetText(base .. (base > 1 and " recettes" or " recette")
+			.. (muets > 0 and (" · |cfff1cf6b%d artisan%s partagé ses recettes|r"):format(muets, muets > 1 and "s n'ont pas" or " n'a pas") or "")
+			.. (sansSource > 0 and (" · %d autres sans source connue"):format(sansSource) or ""))
 	else
 		fen.dTitre:SetText("Recettes connues dans la guilde")
 		fen.dSous:SetText(total .. (total > 1 and " recettes" or " recette") .. " · clic sur un artisan pour ne voir que les siennes")
@@ -1520,6 +1630,9 @@ local function MajMetier(par, plafond)
 	if #liste == 0 then
 		if base > 0 then
 			vide = "Aucune recette ne correspond."
+		elseif manquantes then
+			vide = choisi and "Rien de nouveau à son niveau pour l'instant."
+				or "La guilde connaît toutes les recettes de ce métier dont on sait où les apprendre."
 		elseif choisi and (tonumber(choisi.p.nr) or 0) > 0 then
 			vide = "Recettes en cours de réception…"
 		elseif m.recolte then
@@ -1749,7 +1862,7 @@ local function CreerPage(parent)
 	f.dSous:SetPoint("TOPLEFT", f.dTitre, "BOTTOMLEFT", 0, -5)
 	-- (toute la largeur : la phrase est courte quand les boutons d'un artisan choisi sont là)
 	f.dSous:SetPoint("RIGHT", r, "RIGHT", -16, 0)
-	f.puces = UI.Puces(r, { "Toutes", "Spéciales", "Un seul artisan" }, function(i)
+	f.puces = UI.Puces(r, { "Toutes", "Spéciales", "Un seul artisan", "Manquantes" }, function(i)
 		reg.puce = i
 		fen.recettes:Haut()
 		MajFenetre()
@@ -1757,6 +1870,7 @@ local function CreerPage(parent)
 	f.puces:SetPoint("TOPLEFT", r, "TOPLEFT", 14, -58)
 	UI.Infobulle(f.puces.boutons[2], "Recettes spéciales", "Seulement les recettes apprises avec un plan (butin, vendeur, quête…), sans celles de l'entraîneur.")
 	UI.Infobulle(f.puces.boutons[3], "Un seul artisan", "Les recettes qu'une seule personne de la guilde connaît.")
+	UI.Infobulle(f.puces.boutons[4], "Recettes manquantes", "Les recettes que personne ne connaît dans la guilde, avec où les apprendre et qui a le niveau. Choisis un artisan à gauche pour ne voir que celles qu'il peut apprendre.")
 	local filetD = UI.Filet(r)
 	filetD:SetPoint("TOPLEFT", r, "TOPLEFT", 1, -94)
 	filetD:SetPoint("TOPRIGHT", r, "TOPRIGHT", -1, -94)

@@ -54,6 +54,7 @@ local ROND = (ns.MEDIA or ("Interface\\AddOns\\" .. NOM_ADDON .. "\\media\\")) .
 local ICONES_CLASSES = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
 local DUREE_VIE = 45     -- secondes sans nouvelles d'un membre avant de cacher son repère
 local PERIODE = 0.02     -- secondes entre deux mises à jour (mouvement fluide)
+local PERIODE_TEXTES = 0.2 -- secondes entre deux écritures des noms et des distances (illisible plus vite)
 local UNITE = (GetLocale() == "enUS" or GetLocale() == "enGB") and "yd" or "m"
 local POLICE = (GameFontNormal and GameFontNormal:GetFont()) or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 local atan2 = math.atan2 or math.atan
@@ -95,10 +96,11 @@ local function MondeMembre(cle, p)
 	return m.nord, m.ouest, m.continent
 end
 
-local function Distance(pt, nord, ouest)
-	local dn, dO = pt.nord - nord, pt.ouest - ouest
+local function Ecart(nord1, ouest1, nord2, ouest2)
+	local dn, dO = nord1 - nord2, ouest1 - ouest2
 	return math.sqrt(dn * dn + dO * dO)
 end
+local function Distance(pt, nord, ouest) return Ecart(pt.nord, pt.ouest, nord, ouest) end
 
 --------------------------------------------------------------------------------
 -- Fil d'Ariane : trace récente de chaque membre, et suivi d'une trace
@@ -178,7 +180,7 @@ local function Avancer(monNord, monOuest, monCont)
 	local present = p and not p.instance and p.carte and GetTime() - (p.vu or 0) < DUREE_VIE
 	if present then
 		local nord, ouest, continent = MondeMembre(suivi.cle, p)
-		if nord and continent == monCont and Distance({ nord = nord, ouest = ouest }, monNord, monOuest) < REJOINT then
+		if nord and continent == monCont and Ecart(nord, ouest, monNord, monOuest) < REJOINT then
 			Arreter(("Tu as rejoint %s."):format(nom))
 			return nil
 		end
@@ -585,6 +587,17 @@ ns.ApercuReperes = function(secondes)
 	styleN = styleN + 1
 end
 
+-- Les membres visibles sont recalculés cinquante fois par seconde : leurs tables resservent d'une fois à l'autre
+local reserve = {}
+local function Visible(cle, p, angle, metres)
+	local i = #visibles + 1
+	local v = reserve[i]
+	if not v then v = {}; reserve[i] = v end
+	v.cle, v.p, v.angle, v.metres = cle, p, angle, metres
+	visibles[i] = v
+end
+
+local textesA = -10 -- dernière écriture des noms et des distances
 local function Maj()
 	local db = DB()
 	if not db then return ToutCacher() end
@@ -618,18 +631,20 @@ local function Maj()
 				local nord, ouest = MondeMembre(cle, p)
 				if nord then
 					local angle = Angle(nord, ouest, monNord, monOuest, cap)
-					local metres = Distance({ nord = nord, ouest = ouest }, monNord, monOuest)
+					local metres = Ecart(nord, ouest, monNord, monOuest)
 					-- (plus près que le minimum : visible en jeu)
 					if metres >= distanceMin and (distanceMax <= 0 or metres <= distanceMax)
 						and not (db.reperesDerriere == false and math.abs(angle) >= CHAMP / 2)
 						and not (db.reperesAutreLayer == false and ns.MemeLayer and ns.MemeLayer(cle) == false) then
-						visibles[#visibles + 1] = { cle = cle, p = p, angle = angle, metres = metres }
+						Visible(cle, p, angle, metres)
 					end
 				end
 			end
 		end
 	end
 	table.sort(visibles, TriDistance)
+	local ecrire = maintenant - textesA >= PERIODE_TEXTES
+	if ecrire then textesA = maintenant end
 	-- pas plus de repères que le réglage : les plus proches (ils sont à la fin de la liste)
 	local premier = 1
 	if not essai then premier = math.max(1, #visibles - Borne(tonumber(db.reperesMax) or 12, 1, 40) + 1) end
@@ -646,17 +661,21 @@ local function Maj()
 		n = n + 1
 		local r = reperes[n]
 		if not r then r = NouveauRepere(); reperes[n] = r end
+		-- noms et distances : cinq fois par seconde, et tout de suite quand ce repère change de membre ou d'apparence
+		local textes = ecrire or r.cle ~= v.cle or r.style ~= styleN
 		if r.style ~= styleN then Styler(r, db) end
 		Placer(r, v.angle, demi, demiL, yHaut, yBas, tanDemi)
 		r:SetFrameLevel(cadre:GetFrameLevel() + n) -- le plus proche par-dessus
 		r.cle, r.joueur, r.classe, r.metres = v.cle, v.p.nom, v.p.classe, math.floor(v.metres + 0.5)
 		PoserImage(r, v.cle, v.p, db)
-		r.nom:SetText(NomJoueur(v.p.nom, true)) -- « Pseudo (Prénom) », ou le prénom seul
-		r.nom:SetTextColor(CouleurClasse(v.p.classe))
-		-- (autre layer : en orange, le membre n'est pas visible même tout près)
-		local autre = ns.MemeLayer and ns.MemeLayer(v.cle) == false
-		r.distance:SetText(r.metres .. " " .. UNITE .. (autre and " · autre layer" or ""))
-		if autre then r.distance:SetTextColor(1, 0.62, 0.25) else r.distance:SetTextColor(0.85, 0.85, 0.85) end
+		if textes then
+			r.nom:SetText(NomJoueur(v.p.nom, true)) -- « Pseudo (Prénom) », ou le prénom seul
+			r.nom:SetTextColor(CouleurClasse(v.p.classe))
+			-- (autre layer : en orange, le membre n'est pas visible même tout près)
+			local autre = ns.MemeLayer and ns.MemeLayer(v.cle) == false
+			r.distance:SetText(r.metres .. " " .. UNITE .. (autre and " · autre layer" or ""))
+			if autre then r.distance:SetTextColor(1, 0.62, 0.25) else r.distance:SetTextColor(0.85, 0.85, 0.85) end
+		end
 		r:Show()
 	end
 	ToutCacher(n + 1)
@@ -672,8 +691,10 @@ local function Maj()
 	Placer(pas, Angle(etape.nord, etape.ouest, monNord, monOuest, cap), demi, demiL, yHaut, yBas, tanDemi)
 	pas:SetFrameLevel(cadre:GetFrameLevel() + n + 2)
 	pas.metres, pas.rang, pas.total = math.floor(metres + 0.5), rang, total
-	pas.nom:SetText("Trace de " .. NomJoueur(suivi.joueur, true))
-	pas.distance:SetText(pas.metres .. " " .. UNITE)
+	if ecrire or not pas:IsShown() then
+		pas.nom:SetText("Trace de " .. NomJoueur(suivi.joueur, true))
+		pas.distance:SetText(pas.metres .. " " .. UNITE)
+	end
 	pas:Show()
 end
 
